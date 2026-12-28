@@ -1,0 +1,13 @@
+/build/
+*.t64
+*.T64
+*.crt
+*.CRT
+*.prg
+*.vs
+*.sym
+*.zip
+*.bin
+!/bin/*.bin
+.DS_Store
+Thumbs.db

@@ -1,0 +1,11 @@
+import { createHash } from 'node:crypto'
+import { readFileSync, writeFileSync } from 'node:fs'
+import { profiles } from './profiles.mjs'
+
+const root = new URL('../', import.meta.url)
+const lines = profiles.map(({ name }) => {
+  const path = 'bin/' + name + '.bin'
+  const hash = createHash('sha256').update(readFileSync(new URL(path, root))).digest('hex')
+  return hash + '  ' + path
+})
+writeFileSync(new URL('SHA256SUMS', root), lines.join('\n') + '\n')

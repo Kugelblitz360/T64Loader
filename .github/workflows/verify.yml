@@ -1,0 +1,22 @@
+name: Verify loader
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install ACME
+        run: sudo apt-get update && sudo apt-get install -y acme
+      - name: Compare all ten assembled prefixes
+        run: node tools/build.mjs --check
+      - name: Run synthetic LOAD tests
+        run: node tests/loader.mjs
+      - name: Verify published checksums
+        run: sha256sum --check SHA256SUMS

@@ -1,0 +1,62 @@
+# T64Loader V6
+
+Turn a multi-file T64 tape image into a Magic Desk cartridge for the Commodore 64. T64Loader installs a RAM routine at the KERNAL LOAD vector. Programs can keep loading files by name while the cartridge supplies the bytes from 8 KiB ROM banks.
+
+**Start with [the 512-byte bank-0 loader](bin/T64Loader_V6_512_Bank00.bin)** for a standalone cartridge that uses the file's own load address. It supports autostart, protects memory below `$0400` and reports the exclusive end address in X/Y and `$AE/$AF`.
+
+## Make a cartridge
+
+Use a trusted T64 with valid PRG entries and [VICE](https://vice-emu.sourceforge.io/)'s `cartconv` on your PATH. Run these commands from the repository root. Supply your own `game.t64`.
+
+**Windows Command Prompt**
+
+```bat
+copy /b bin\T64Loader_V6_512_Bank00.bin+game.t64 game.bin
+cartconv -i game.bin -o game.crt -t md -p
+```
+
+**Linux or macOS**
+
+```sh
+cat bin/T64Loader_V6_512_Bank00.bin game.t64 > game.bin
+cartconv -i game.bin -o game.crt -t md -p
+```
+
+Attach `game.crt` as a cartridge. To launch machine code on boot, name the first entry with an exclamation mark followed by a four-digit uppercase hexadecimal entry address. For example, `!1000` jumps to `$1000` after loading. Otherwise the cartridge starts BASIC. Try `LOAD "*",8,1` for the first active entry or `LOAD "LEVEL2",8,1` for a named file. Names match by prefix.
+
+## Choose a loader
+
+| Profile | Bytes | Bank $00 | Bank $08 | Bank $0A | Bank $0B |
+|---|---:|---|---|---|---|
+| Compact | 512 | [00](bin/T64Loader_V6_512_Bank00.bin) | [08](bin/T64Loader_V6_512_Bank08.bin) | [0A](bin/T64Loader_V6_512_Bank0A.bin) | [0B](bin/T64Loader_V6_512_Bank0B.bin) |
+| Full | 768 | [00](bin/T64Loader_V6_Full_Bank00.bin) | [08](bin/T64Loader_V6_Full_Bank08.bin) | [0A](bin/T64Loader_V6_Full_Bank0A.bin) | [0B](bin/T64Loader_V6_Full_Bank0B.bin) |
+
+The full builds add a seven-entry directory display, color RAM handling, border flicker, secondary-address relocation and temporary C128 2 MHz operation in C64 mode. On a C128 the faster clock can disrupt the 40-column picture during loading.
+
+Two additional bank-0 builds preserve the original source defaults and **allow loads below $0400**. Choose [standard](bin/T64Loader_V6.bin) or [standard with C128 acceleration](bin/T64Loader_V6_C128.bin) only if you need that behavior.
+
+Only bank 0 starts automatically. For a compilation cartridge, place one selected prefix and its T64 together at the matching physical bank. Call the installer through the second header vector with that bank visible. See the [loader guide](docs/loader.md) for offsets, RAM use and assembler switches.
+
+## Compatibility
+
+- Programs must use the KERNAL LOAD vector and leave the resident code intact. Custom disk protocols and byte-oriented file access bypass the loader.
+- **SAVE acknowledges success without storing data.** VERIFY returns an error. Use emulator snapshots if you need to preserve progress.
+- Check every destination and file range before packaging. The directory must fit in the first loader bank. The combined cartridge has a 1 MiB maximum.
+- Synthetic tests cover the machine code. Complete ROM startup, VIC timing and physical hardware operation still need verification.
+
+## Build and test
+
+Install [ACME](https://sourceforge.net/projects/acme-crossass/) and Node.js 22 or newer. No npm dependencies are required.
+
+```sh
+node tools/build.mjs --check
+node tests/loader.mjs
+```
+
+The first command assembles all ten [profiles](tools/profiles.mjs) into `build/` and checks each against `bin/`. The second runs the bundled instruction harness against `bin/`. See [Contributing](CONTRIBUTING.md) for custom builds and test coverage.
+
+## Credits and license
+
+Boris Schneider-Johne created [T64 to CRT](https://www.dreisechzig.net/t64.html). The Joker contributed the V5 fixes for bank calculation and end-address reporting. [V6 changes](CHANGELOG.md) build on that work.
+
+[MIT License](LICENSE). No games, machine ROMs or third-party assemblers are bundled.
