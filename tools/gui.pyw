@@ -121,6 +121,14 @@ class Builder:
         self.entry_hint=self.text(left,"",9)
         self.entry_hint.grid(
             row=9,column=0,columnspan=2,sticky="w",pady=(5,0))
+        self.single_widgets=[w for row in (7,8,9) for w in left.grid_slaves(row=row)]
+        self.menu=tk.BooleanVar(value=False)
+        self.menu_rows=[]
+        ttk.Checkbutton(left,text="Create Loader Menu",variable=self.menu).grid(
+            row=10,column=0,columnspan=2,sticky="w",pady=(7,2))
+        self.menu_panel=ttk.Frame(left)
+        self.menu_panel.columnconfigure(0,weight=1)
+        self.menu.trace_add("write",self.toggle_menu)
         self.label_pair(right,1,"Start bank","ROM size (KiB)")
         self.entry(right,self.bank).grid(row=2,column=0,sticky="ew",padx=(0,9))
         self.combo(right,self.size,["Auto","64","128","256","512","1024"],10).grid(row=2,column=1,sticky="ew")
@@ -229,6 +237,7 @@ class Builder:
         if self.cache is not None:
             self.previous_prg=self.launch.get()
         self.cache=None
+        self.menu_entries([])
         self.skipped=[]
         self.report.pack_forget()
         self.program.configure(values=[AUTO],state="disabled")
@@ -262,6 +271,35 @@ class Builder:
             initialfile=base.name,initialdir=str(base.parent),confirmoverwrite=False)
         if name:
             self.output.set(name)
+
+    def toggle_menu(self,*args):
+        on=self.menu.get()
+        for widget in self.single_widgets:
+            widget.grid_remove() if on else widget.grid()
+        if on:
+            self.menu_panel.grid(row=11,column=0,columnspan=2,sticky="ew")
+        else:
+            self.menu_panel.grid_remove()
+        self.schedule()
+
+    def menu_entries(self,files):
+        previous=dict(self.menu_rows)
+        self.menu_rows=[]
+        panel=self.menu_panel
+        for child in panel.winfo_children():
+            child.destroy()
+        for col,label in enumerate(("Program","From","JMP (hex)")):
+            self.text(panel,label,9).grid(row=0,column=col,sticky="w",padx=(0,8))
+        for i,(file,pc,source) in enumerate(tc.menu_choices(files),1):
+            value=tk.StringVar(value=previous[file].get() if file in previous else f"${pc:04X}")
+            value.trace_add("write",self.schedule)
+            self.menu_rows.append((file,value))
+            self.text(panel,f"{i}   {file.name.decode()}",9).grid(row=i,column=0,sticky="w")
+            self.text(panel,source,9).grid(row=i,column=1,sticky="w",padx=(0,8))
+            self.entry(panel,value).grid(row=i,column=2,pady=1,sticky="ew")
+        if self.menu_rows:
+            self.text(panel,"Check load addresses before launch. JMP only.",9).grid(
+                row=8,column=0,columnspan=3,sticky="w",pady=(5,0))
 
     def suggest_entry(self,*args):
         selected=self.launch.get()
@@ -304,6 +342,7 @@ class Builder:
                     self.report.pack(side="right",before=self.note,padx=8)
             old=self.cache
             self.cache=(path,files,ignore)
+            self.menu_entries(files)
             if ignore and old is None and self.kind.get()=="v6" and (
                     path.suffix.lower() in (".d64",".d81") or any(not f.prg for f in files)):
                 self.kind.set("mdx")
@@ -335,7 +374,7 @@ class Builder:
     def settings(self):
         profile=self.profile.get()
         spec=None
-        if self.launch.get()!=AUTO:
+        if not self.menu.get() and self.launch.get()!=AUTO:
             spec=self.launch.get()
             if self.pc.get().strip():
                 spec+=":"+hex(int(self.pc.get().strip().removeprefix("$"),16))
@@ -344,6 +383,15 @@ class Builder:
             ram_start=int(address,16), start_bank=tc.number(self.bank.get()), format=FORMATS[self.format.get()],
             title=self.title.get().strip(), autostart=spec, force=self.force.get(), ignore_warnings=self.ignore.get(),
             size=None if self.size.get()=="Auto" else tc.capacity(self.size.get()))
+        if self.menu.get():
+            addresses={}
+            for file,value in self.menu_rows:
+                name=file.name.decode()
+                try:
+                    addresses[name]=int(value.get().strip().removeprefix("$"),16)
+                except ValueError:
+                    raise ValueError(f"Enter a hexadecimal JMP address for {name}.") from None
+            options.update(menu=True,menu_addresses=addresses)
         options.update({name:var.get() for name,var in self.flags.items()})
         return options
 
@@ -414,7 +462,7 @@ class Builder:
             base=Path(self.output.get().strip()).expanduser()
             if base.suffix.lower() in (".t64",".bin",".crt"):
                 base=base.with_suffix("")
-            _,paths,outputs,_,_,slots,size=tc.prepare(path,base,cached=files,**opt)
+            files,paths,outputs,_,_,slots,size=tc.prepare(path,base,cached=files,**opt)
             if tape:
                 self.summary.set(f"{len(files)} files    /    {len(outputs['t64']):,} B tape")
             else:

@@ -124,5 +124,28 @@ try:
         gui.go.invoke()
         assert art.with_suffix(".crt").exists()
         print("Ignore warnings and filtered autostart list passed")
+        gui.output.set(str(Path(temp)/"menu-test"))
+        gui.menu.set(True)
+        assert gui.preview(),gui.status.get()
+        assert len(gui.menu_rows)==1
+        many=Path(temp)/"Many"
+        many.mkdir()
+        for n in range(8):
+            (many/f"DEMO{n}.prg").write_bytes(bytes.fromhex("0108 0b08 0a00 9e32303631 00 0000 ea60"))
+        gui.select(many)
+        gui.format.set("All three")
+        assert gui.preview(),gui.status.get()
+        assert len(gui.menu_rows)==7 and gui.menu_rows[0][1].get()=="$080D"
+        gui.menu_rows[0][1].set("$3000")
+        assert not gui.preview()
+        gui.menu_rows[0][1].set("$080E")
+        assert gui.preview(),gui.status.get()
+        gui.go.invoke()
+        assert len(gui.last)==4,gui.status.get()
+        data=many.with_suffix(".menu.prg").read_bytes()
+        assert int.from_bytes(data[530:532],"little")==0x080e
+        gui.menu.set(False)
+        assert gui.preview() is None or not gui.settings().get("menu")
+        print("Menu filtering, refresh, SYS and manual JMP passed")
 finally:
     root.destroy()

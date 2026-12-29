@@ -41,3 +41,17 @@ See the [builder guide](packer.md) for all switches, input limits and bank place
 ## Development
 
 Run `python tools/gui.pyw` from the repository. Run `python tools/standalone.py` to produce both `build/T64Loader.pyw` and `build/t64cart.py`. The desktop version and CLI share the same preparation, relocation, validation and output logic. Run `python tests/gui_smoke.py` on a desktop with Tk to exercise all four input types using temporary files.
+
+## Create Loader Menu
+
+Check **Create Loader Menu** in place of selecting a single autostart PRG. The builder lists the first seven PRGs in the filtered cartridge directory. SEQ and REL entries take no menu positions. Additional files stay on the cartridge for named loads. The builder reads the directory once and embeds the choices in a normal PRG. The menu works with both V6 and MDX, including builds without the directory command.
+
+Review the **JMP (hex)** column. An explicit `!HHHH` filename takes priority, followed by a recognized BASIC SYS at `$0801`. **Load** means the builder used the load address as a fallback. Edit it if the executable entry point differs. Each address must lie within its PRG. The menu jumps to machine code. A BASIC-only program that needs RUN requires its own machine-code launcher.
+
+Choose an output outside the input folder so the next scan cannot import the generated PRG. **Build cartridge** writes `<output>.menu.prg` and places the same program first in the selected outputs. This consumes one directory slot and 2,815 payload bytes before alignment. The cartridge autostarts it at `$080D`. The T64 is an archive and does not store the cartridge's explicit jump setting. If rebuilding from that tape, select the existing menu as the single autostart PRG.
+
+Use cursor up/down or joystick port 2 to move the highlighted row. Return, Space or fire loads that program. Number keys launch a choice directly. If LOAD fails, the border flashes. Reset to return to the menu.
+
+The menu uses screen RAM, colour RAM and `$0801–$12FF`. A temporary copy of the filename, address and transfer routine at `$02A7–$02CA` lets the chosen program overwrite the menu. The resident loader and channel allocation stay unchanged.
+
+For the same automatic suggestions from the command line, run `python tools/t64cart.py Games --menu --format all`. To regenerate the included template from `src/menu.asm`, run `node tools/menu.mjs`, `node tools/checksums.mjs` and `python tools/standalone.py`. Test with `python tests/vice/menu.py <VICE-bin-directory>`.

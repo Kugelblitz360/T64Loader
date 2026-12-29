@@ -500,13 +500,101 @@ def choose_start(files, spec):
     return pc
 
 
+def menu_choices(files):
+    choices = []
+    for f in files:
+        if not f.prg:
+            continue
+        if f.name.startswith(b"!"):
+            pc, source = int(f.name[1:5], 16), "!HHHH"
+        else:
+            pc = basic_sys(f)
+            source = "SYS" if pc is not None else "Load"
+        choices.append((f, pc or f.start, source))
+        if len(choices) == 7:
+            break
+    return choices
+
+
+def loader_menu(files, label, addresses=None):
+    """Match src/menu.asm. Store screen codes and colours in separate 1 KiB blocks."""
+    choices = menu_choices(files)
+    if not choices:
+        raise ValueError("Create Loader Menu needs at least one PRG.")
+    code = (ROOT / "bin/T64Menu.bin").read_bytes()
+    if len(code) != 0x0a00-0x0801:
+        raise ValueError("Invalid loader menu template.")
+    slots = bytearray(256)
+    slots[224] = len(choices)
+    screen = bytearray(b" " * 1024)
+    colours = bytearray([14]) * 1024
+
+    def draw(row, col, text, colour):
+        if isinstance(text, str):
+            text = bytes(ord(c) & 63 for c in text)
+        pos = row*40 + col
+        screen[pos:pos+len(text)] = text
+        colours[pos:pos+len(text)] = bytes([colour])*len(text)
+
+    def rule(row, left, right):
+        draw(row, 2, bytes([left])+b"@"*34+bytes([right]), 14)
+
+    rule(1, 0x70, 0x6e)
+    rule(4, 0x6b, 0x73)
+    rule(20, 0x6d, 0x7d)
+    for row in range(2, 20):
+        if row != 4:
+            for x in (2, 37):
+                draw(row, x, b"]", 14)
+    draw(2, 3, label.decode().center(34), 1)
+    for x, colour in enumerate((2, 8, 7, 5, 3)):
+        for edge in (3+x, 32+x):
+            draw(2, edge, bytes([0xa0]), colour)
+    draw(3, 3, "P R O G R A M   M E N U".center(34), 3)
+    draw(5, 3, "  #   PROGRAM                JMP  ", 15)
+    for i, (f, suggestion, _) in enumerate(choices):
+        name = f.name.decode()
+        pc = (addresses or {}).get(name, suggestion)
+        if not f.start <= pc < f.start + len(f.data):
+            raise ValueError(f"{name} menu address outside selected PRG")
+        row = 7 + 2*i
+        struct.pack_into("<B16sHH", slots, 32*i, len(f.name), f.name, pc, 0x0400+row*40+3)
+        draw(row, 3, f"  {i+1}   {name:16}     ${pc:04X}  ", 1)
+        draw(row, 5, str(i+1), 7)
+        draw(row, 30, f"${pc:04X}", 3)
+    draw(22, 0, "CURSOR / JOY 2     RETURN / FIRE".center(40), 3)
+    shortcut = "1" if len(choices)==1 else f"1-{len(choices)}"
+    draw(23, 0, f"PRESS {shortcut} TO START".center(40), 15)
+    # V6 finds a requested prefix in the first matching directory entry.
+    # Never let the injected name shadow a shorter user filename.
+    names = tuple(f.name for f in files)
+    name = b"T64 MENU"
+    if name.startswith(names):
+        name = next((f"#{i} MENU".encode() for i in range(256)
+                     if not f"#{i} MENU".encode().startswith(names)), None)
+        if not name:
+            name = next((bytes([i]) for i in range(65,91) if bytes([i]) not in names), None)
+        if not name:
+            raise ValueError("No free menu filename.")
+    return File(name, 0x0801, code + slots + screen + colours)
+
+
 def prepare(folder, base, profile="compact", title="T64LOADER", force=False, max_channels=None,
           *, start_bank=0, format="both", size=None, autostart=None, info=False, ram_start=0x033c, cached=None,
-          ignore_warnings=False, skipped=None, **options):
+          ignore_warnings=False, skipped=None, menu=False, menu_addresses=None, **options):
     files = collect(folder, profile, ignore_warnings, skipped) if cached is None else list(cached)
     if profile not in CHANNELS and any(not f.prg for f in files):
         raise ValueError("Choose Loader + channels for SEQ or REL files.")
-    pc = choose_start(files, autostart)
+    label = encoded(title, 24)
+    if menu:
+        if autostart is not None:
+            raise ValueError("Choose either the loader menu or a single autostart PRG.")
+        if folder.is_dir() and base.parent.resolve() == folder.resolve():
+            raise ValueError("Save the menu outside the input folder to avoid importing it on the next build.")
+        files.insert(0, loader_menu(files, label, menu_addresses))
+        pc = 0x080d
+    else:
+        pc = choose_start(files, autostart)
     loader, ram, mask = configure(profile, max_channels, start_bank, pc, ram_start, **options)
     mdx = profile in CHANNELS
     slots = (min(254, (BANK-len(loader))//24-1) if mdx else (BANK-len(loader)-64)//32)
@@ -514,7 +602,6 @@ def prepare(folder, base, profile="compact", title="T64LOADER", force=False, max
         raise ValueError(f"{profile}: directory has {len(files)} entries, maximum {slots}")
     if len(files) > 63 and cached is None and sys.stderr is not None:
         print("Warning: more than 63 entries exceeds legacy C64S limits.", file=sys.stderr)
-    label = encoded(title, 24)
     image = tape(files, label)
     outputs = {}
     if format in ("both", "all", "t64"):
@@ -551,6 +638,8 @@ def prepare(folder, base, profile="compact", title="T64LOADER", force=False, max
         print(f"T64 export only | {len(files)} files | {len(image)} B")
     if not outputs:
         raise ValueError("invalid output format")
+    if menu:
+        outputs["menu.prg"] = struct.pack("<H", files[0].start) + files[0].data
     paths = {ext: Path(str(base)+"."+ext) for ext in outputs}
     for path in paths.values():
         if path.resolve() == folder.resolve():
@@ -582,6 +671,7 @@ def main():
                         help="both = T64 and CRT (default), BIN = bank-aligned segment")
     parser.add_argument("--size", type=capacity, help="physical ROM capacity in KiB (64..1024, power of two)")
     parser.add_argument("--autostart", help="PRG name[:address], default address is its load address")
+    parser.add_argument("--menu", action="store_true", help="autostart a generated menu of up to seven PRGs")
     parser.add_argument("--info", action="store_true", help="report layout while building")
     for option, description in zip(FEATURES, ("2 MHz bulk LOAD", "border on bank crossing",
             "map colour RAM for colour-only loads", "relocate SA 0 loads", "enable $ directory")):
@@ -609,7 +699,7 @@ def main():
         print(f"{f.name.decode():16}  {len(f.data):5} bytes  " +
               (f"PRG ${f.start:04X}" if f.prg else f"REL {f.record}" if f.record else "SEQ"))
     raw = Path(str(base)+".bin") if args["format"] in ("bin","all") else None
-    for path in (t64, raw, crt):
+    for path in (t64, raw, crt, Path(str(base)+".menu.prg") if args["menu"] else None):
         if path:
             print(f"{path} ({path.stat().st_size} bytes)")
 
