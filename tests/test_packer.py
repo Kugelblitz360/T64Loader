@@ -334,6 +334,62 @@ class Packer(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"catalogue"):
             self.pack("channels",ram_start=0x0801)
 
+    def test_skip_art_folder(self):
+        self.add("GAME.prg",b"\0\x10DATA")
+        self.add("ART.prg",b"\xff\x03ABC")
+        self.add("MARK.prg",b"\0\x08X")
+        self.add("TOO-LONG-TO-CONVERT.prg")
+        self.add("BLANK.seq",b"")
+        with self.assertRaises(ValueError):
+            self.pack()
+        skipped=[]
+        files,tape,crt=self.pack(ignore_warnings=True,skipped=skipped)
+        self.assertEqual(len(skipped),4)
+        self.assertEqual(files,[tc.File(b"GAME",4096,b"DATA")])
+        self.assertEqual(tc.collect(tape,"compact"),files)
+        self.assertEqual(crt.read_bytes()[592:592+tape.stat().st_size],tape.read_bytes())
+        with self.assertRaisesRegex(ValueError,"autostart"):
+            self.pack(ignore_warnings=True,autostart="MARK",force=True)
+
+    def test_skip_tape_art(self):
+        image=self.root.with_suffix(".t64")
+        data=tc.tape([tc.File(b"\xff",0x800,b"BAD"),tc.File(b"EMPTY",0x801,b""),
+                      tc.File(b"LOW",0x100,b"BAD"),tc.File(b"OK",0x2000,b"ABC")],b"ART")
+        image.write_bytes(data)
+        skipped=[]
+        files=tc.collect(image,"channels",True,skipped)
+        self.assertEqual(len(skipped),3)
+        self.assertEqual([f.name for f in files],[b"OK"])
+        image.write_bytes(data[:-1])
+        with self.assertRaisesRegex(ValueError,"overlapping"):
+            tc.collect(image,"channels",True)
+
+    def test_skip_disk_art(self):
+        for ext,sector in (("d64",358),("d81",1563)):
+            disk=self.disk(ext)
+            raw=bytearray(disk.read_bytes())
+            raw[sector*256+5]=0xff
+            raw[sector*256+34]=0x82
+            raw[sector*256+37:sector*256+53]=b"BLANK".ljust(16,b"\xa0")
+            disk.write_bytes(raw)
+            skipped=[]
+            files=tc.collect(disk,"channels",True,skipped)
+            self.assertEqual([f.name for f in files],[b"DATA"])
+            self.assertEqual(len(skipped),2)
+            raw[0:2]=b"\x01\x00"
+            disk.write_bytes(raw)
+            with self.assertRaisesRegex(ValueError,"loop"):
+                tc.collect(disk,"channels",True)
+
+    def test_skip_keeps_errors(self):
+        self.add("ART.prg",b"")
+        with self.assertRaisesRegex(ValueError,"No usable"):
+            self.pack(ignore_warnings=True)
+        self.add("DATA.prg",b"\xff\xffAB")
+        with self.assertRaisesRegex(ValueError,"wrap"):
+            self.pack(ignore_warnings=True)
+        self.assertFalse(self.root.with_suffix(".crt").exists())
+
     def test_disk_import(self):
         for ext in ("d64", "d81"):
             disk = self.disk(ext)

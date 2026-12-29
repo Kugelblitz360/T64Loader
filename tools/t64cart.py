@@ -82,9 +82,13 @@ def disk_entries(path):
             if kind == 0:
                 continue
             field = item[5:21].rstrip(b"\xa0 ")
-            name = bytes(c-128 if 193 <= c <= 218 else c for c in field).decode("ascii")
+            name = bytes(c-128 if 193 <= c <= 218 else c for c in field).decode("latin-1")
             if not flags & 128 or kind not in (1, 2, 4):
                 raise ValueError(f"{name!r}: unclosed or unsupported DOS type 0x{flags:02X}")
+            # Empty DOS entries may have a zero start link and no allocated blocks.
+            if item[3:5] == b"\0\0" and item[30:32] == b"\0\0":
+                yield name, name, b"", kind == 2, 0
+                continue
             record = item[23] if kind == 4 else 0
             if kind == 4 and not 1 <= record <= 254:
                 raise ValueError(f"{name}: invalid REL record length {record}")
@@ -133,24 +137,26 @@ def tape_entries(path):
             continue
         if kind != 1 or cbm not in (1, 2, 0x81, 0x82):
             raise ValueError(f"T64 slot {i+1} requires a normal PRG or SEQ")
-        try:
-            label = name.rstrip(b" \xa0\x00").decode("ascii")
-        except UnicodeDecodeError as error:
-            raise ValueError(f"T64 slot {i+1} has an unsupported filename") from error
+        # Preserve non-ASCII bytes for per-entry validation after structural checks.
+        label = name.rstrip(b" \xa0\x00").decode("latin-1")
+        if start == end and not offset:
+            yield label, label, b"", (cbm & 7) == 2, 0
+            continue
         records.append((offset, start, end, label, (cbm & 7) == 2))
-    records.sort()
+    # Empty entries can share the starting offset of the next real file.
+    records.sort(key=lambda item: (item[0], item[1] != item[2]))
     for i, (offset, start, end, label, prg) in enumerate(records):
         boundary = records[i+1][0] if i+1 < len(records) else len(raw)
-        length = (end or 65536) - start
+        length = (end or (65536 if start else 0)) - start
         if end == 0xc3c6 and length > boundary-offset:
             length = boundary-offset
-        if offset < floor or boundary > len(raw) or length <= 0 or offset+length > boundary:
+        if offset < floor or boundary > len(raw) or length < 0 or offset+length > boundary:
             raise ValueError(f"{label}: invalid or overlapping T64 data")
         data = raw[offset:offset+length]
         yield label, label, (struct.pack("<H", start)+data if prg else data), prg, 0
 
 
-def collect(folder, profile):
+def collect(folder, profile, ignore_warnings=False, skipped=None):
     files = []
     seen = set()
     if folder.is_dir():
@@ -161,32 +167,49 @@ def collect(folder, profile):
         entries = tape_entries(folder)
     else:
         raise ValueError("expected a directory, T64, D64 or D81 image")
+    omitted = 0
     for label, name, data, prg, record in entries:
+        start = 0
+        if prg:
+            start, data = int.from_bytes(data[:2], "little"), data[2:]
+        if start + len(data) > 65536 or (not prg and len(data) > 65535):
+            raise ValueError(f"{label!r}: file too large or address wrap")
+        reason = None
+        try:
+            key = encoded(name, 16)
+        except ValueError:
+            reason = "filename cannot be represented in 1-16 portable PETSCII characters"
+        if reason is None:
+            if len(data) < 2:
+                reason = "fewer than two payload bytes"
+            elif prg and start < 0x400:
+                reason = f"load address ${start:04X} below $0400 risks overwriting the loader"
+            elif key.startswith(b"!") and (not prg or not re.match(rb"![0-9A-F]{4}", key)):
+                reason = "! is reserved for !HHHH PRG autostart"
+        if reason:
+            message = f"{ascii(label)}: {reason}"
+            if not ignore_warnings:
+                raise ValueError(message)
+            omitted += 1
+            if skipped is not None:
+                skipped.append(message)
+            continue
         if len(files) >= 254:
             raise ValueError("the channel directory holds at most 254 files")
-        key = encoded(name, 16)
         if key in seen:
             raise ValueError(f"{label}: duplicate name after PETSCII normalization")
         seen.add(key)
-        if prg:
-            start, data = int.from_bytes(data[:2], "little"), data[2:]
-            if start < 0x400:
-                raise ValueError(f"{label}: load below $0400 risks overwriting the loader")
-        else:
-            if profile not in CHANNELS:
-                raise ValueError(f"{label}: use --profile channels or channels-fast for SEQ or REL")
-            start = 0
-        if len(data) < 2 or start + len(data) > 65536 or (not prg and len(data) > 65535):
-            raise ValueError(f"{label}: need at least two payload bytes and no address wrap")
+        if not prg and profile not in CHANNELS:
+            raise ValueError(f"{label}: use --profile channels or channels-fast for SEQ or REL")
         if record and len(data) % record:
             raise ValueError(f"{label}: partial final record")
         if key.startswith(b"!"):
-            if not prg or not re.match(rb"![0-9A-F]{4}", key):
-                raise ValueError(f"{label}: ! is reserved for !HHHH PRG autostart")
             pc = int(key[1:5], 16)
             if not start <= pc < start + len(data):
                 raise ValueError(f"{label}: autostart target outside payload")
         files.append(File(key, start, data, prg, record))
+    if not files and omitted:
+        raise ValueError(f"All {omitted} entries were skipped. No usable files remain.")
     if not files:
         raise ValueError("no input files found (use .prg with a two-byte load address)")
     if sum(f.name.startswith(b"!") for f in files) > 1:
@@ -475,8 +498,9 @@ def choose_start(files, spec):
 
 
 def prepare(folder, base, profile="compact", title="T64LOADER", force=False, max_channels=None,
-          *, start_bank=0, format="both", size=None, autostart=None, info=False, ram_start=0x033c, cached=None, **options):
-    files = collect(folder, profile) if cached is None else list(cached)
+          *, start_bank=0, format="both", size=None, autostart=None, info=False, ram_start=0x033c, cached=None,
+          ignore_warnings=False, skipped=None, **options):
+    files = collect(folder, profile, ignore_warnings, skipped) if cached is None else list(cached)
     if profile not in CHANNELS and any(not f.prg for f in files):
         raise ValueError("Choose Loader + channels for SEQ or REL files.")
     pc = choose_start(files, autostart)
@@ -561,6 +585,8 @@ def main():
         parser.add_argument("--"+option.replace("_", "-"), action=argparse.BooleanOptionalAction,
                             help=description+" (default from profile)")
     parser.add_argument("--title", default="T64LOADER", help="up to 24 PETSCII characters")
+    parser.add_argument("--ignore-warnings", action="store_true",
+                        help="skip untranslatable names, PRGs below $0400 and payloads under two bytes")
     parser.add_argument("--force", action="store_true", help="replace existing outputs")
     args = vars(parser.parse_args())
     folder = args.pop("input").resolve()
@@ -570,9 +596,12 @@ def main():
     base = args.pop("output") or suggested
     profile = args.pop("profile") or ("channels" if folder.is_file() else "compact")
     try:
-        files, t64, crt = build(folder, base, profile, **args)
+        skipped = []
+        files, t64, crt = build(folder, base, profile, skipped=skipped, **args)
     except (OSError, ValueError) as exc:
         parser.error(str(exc))
+    for message in skipped:
+        print("Skipped " + message, file=sys.stderr)
     for f in files:
         print(f"{f.name.decode():16}  {len(f.data):5} bytes  " +
               (f"PRG ${f.start:04X}" if f.prg else f"REL {f.record}" if f.record else "SEQ"))

@@ -36,6 +36,8 @@ class Builder:
         self.launch = tk.StringVar(value=AUTO)
         self.pc = tk.StringVar()
         self.force = tk.BooleanVar()
+        self.ignore = tk.BooleanVar()
+        self.skipped = []
         self.flags = {key:tk.BooleanVar() for key in tc.FEATURES}
         self.status = tk.StringVar()
         self.summary = tk.StringVar()
@@ -87,6 +89,9 @@ class Builder:
         self.entry(line,self.title).pack(side="left",fill="x",expand=True)
         self.combo(line,self.format,list(FORMATS),19).pack(side="left",padx=10)
         ttk.Checkbutton(line,text="Overwrite",variable=self.force).pack(side="left")
+        ttk.Checkbutton(line,text="Ignore warnings",variable=self.ignore).pack(side="left",padx=(8,0))
+        self.report=self.button(bottom,"Skipped files",self.show_skipped)
+        self.ignore.trace_add("write",self.warning_changed)
         left = self.card(body,1,0,"Loader")
         right = self.card(body,1,1,"Memory layout")
         for pane in (left,right):
@@ -224,12 +229,32 @@ class Builder:
         if self.cache is not None:
             self.previous_prg=self.launch.get()
         self.cache=None
+        self.skipped=[]
+        self.report.pack_forget()
         self.program.configure(values=[AUTO],state="disabled")
         self.launch.set(AUTO)
         self.address.configure(state="disabled")
         self.go.configure(state="disabled")
         self.force.set(False)
         self.schedule()
+
+    def warning_changed(self,*args):
+        self.go.configure(state="disabled")
+        self.schedule()
+
+    def show_skipped(self):
+        window=tk.Toplevel(self.root)
+        window.title("Skipped files")
+        window.transient(self.root)
+        box=tk.Text(window,width=76,height=16,wrap="word",padx=14,pady=12,
+                    bg=WHITE,fg=INK,relief="flat",spacing3=6)
+        scroll=ttk.Scrollbar(window,command=box.yview)
+        scroll.pack(side="right",fill="y")
+        box.configure(yscrollcommand=scroll.set)
+        box.pack(fill="both",expand=True)
+        box.insert("1.0","\n".join(self.skipped))
+        box.configure(state="disabled")
+        window.bind("<Escape>",lambda event:window.destroy())
 
     def save_as(self):
         base=Path(self.output.get() or "cartridge")
@@ -261,15 +286,28 @@ class Builder:
         self.pc.set(value)
 
     def scan(self,path,refresh=False):
-        if refresh or self.cache is None or self.cache[0]!=path:
+        ignore=self.ignore.get()
+        if refresh or self.cache is None or self.cache[0]!=path or self.cache[2]!=ignore:
+            skipped=[]
+            self.report.pack_forget()
+
             try:
-                files=tc.collect(path,"channels")
+                files=tc.collect(path,"channels",ignore_warnings=ignore,skipped=skipped)
             except (OSError,ValueError):
                 if self.cache is not None:
                     self.source_changed()
                 raise
+            finally:
+                self.skipped=skipped
+                if skipped:
+                    self.report.configure(text=f"{len(skipped)} skipped…")
+                    self.report.pack(side="right",before=self.note,padx=8)
             old=self.cache
-            self.cache=(path,files)
+            self.cache=(path,files,ignore)
+            if ignore and old is None and self.kind.get()=="v6" and (
+                    path.suffix.lower() in (".d64",".d81") or any(not f.prg for f in files)):
+                self.kind.set("mdx")
+                self.change_kind()
             choices=[AUTO]+[f.name.decode() for f in files if f.prg]
             self.program.configure(values=choices,state="readonly")
             selected=self.previous_prg if old is None else self.launch.get()
@@ -304,7 +342,7 @@ class Builder:
         address=self.ram.get().strip().removeprefix("$")
         options=dict(profile=profile, max_channels=int(self.limit.get()) if profile in tc.CHANNELS else None,
             ram_start=int(address,16), start_bank=tc.number(self.bank.get()), format=FORMATS[self.format.get()],
-            title=self.title.get().strip(), autostart=spec, force=self.force.get(),
+            title=self.title.get().strip(), autostart=spec, force=self.force.get(), ignore_warnings=self.ignore.get(),
             size=None if self.size.get()=="Auto" else tc.capacity(self.size.get()))
         options.update({name:var.get() for name,var in self.flags.items()})
         return options
@@ -414,10 +452,12 @@ class Builder:
         self.root.configure(cursor="watch")
         self.root.update_idletasks()
         try:
-            tc.build(source,base,**options)
+            # Use exactly the entries from the mandatory fresh scan above.
+            tc.build(source,base,cached=self.cache[1],**options)
             self.last=list(paths.values())
             self.notice("Created "+"  +  ".join(p.name for p in self.last),MINT)
-            messagebox.showinfo("Conversion complete","Created\n\n"+"\n".join(str(p) for p in self.last),
+            result=f"\n\nSkipped {len(self.skipped)} entries. See the skipped files list for details." if self.skipped else ""
+            messagebox.showinfo("Conversion complete","Created\n\n"+"\n".join(str(p) for p in self.last)+result,
                                 parent=self.root)
         except (ValueError,OSError) as exc:
             self.notice(str(exc),WARN)

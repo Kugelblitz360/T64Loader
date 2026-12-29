@@ -10,6 +10,12 @@ Double-click **T64Loader.pyw** on Windows. The single file includes the Python b
 4. Select a starting bank and ROM size, or leave 0 and Auto. Start banks accept decimal, 0x0A, $0A or A. Choose an autostart PRG if desired. Automatic uses an existing !HHHH entry or starts BASIC. Custom entry addresses in the GUI are hexadecimal. A blank entry field uses the PRG load address. Choose an executable machine-code entry.
 5. Check the tape buffer diagram, generated prefix size and bank range. Click **Build cartridge** or press Ctrl+Enter. The GUI rereads the source at build time. Existing outputs require **Overwrite** and confirmation. A source tape cannot be replaced by an export.
 
+## Directory art
+
+Select **Ignore warnings** next to Overwrite to skip entries with names that cannot be converted, PRGs starting below $0400 and files with fewer than two payload bytes. This is off by default. Switching it on rescans the current folder or image and updates the autostart choices. Click the **skipped** count near Build to review the entries and reasons. Omitted entries are excluded from all outputs, including the T64 export. Check the list because a real program might need a skipped file.
+
+Broken disk chains, invalid offsets, duplicate valid names, memory overlap and an empty result still stop the build.
+
 ## Suggested SYS entry address
 
 Choose a specific PRG in **Autostart PRG**. For a program loaded at $0801 the GUI follows linked C64 BASIC lines and looks for the first literal SYS target inside the loaded file. For example, SYS 2061 fills in **$080D** and displays **JMP $080D**. The builder uses that address for cold autostart without changing the PRG. You can edit the hex value or clear it to use the load address.

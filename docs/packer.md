@@ -74,6 +74,16 @@ The Python builder reads `bin/templates.dat`. The standalone embeds the same com
 
 Developers can run `node tools/templates.mjs`, copy `build/templates.dat` to `bin/templates.dat`, then run `node tools/templates.mjs --check`, `node tools/checksums.mjs` and `python tools/standalone.py`. The final command creates `build/t64cart.py`. The earlier published V6 binaries and MDX bank-zero reference builds remain available separately for comparison.
 
+## Ignoring directory art
+
+Use the optional **Ignore warnings** checkbox or run the following command.
+
+```sh
+python t64cart.py "Game.d64" --ignore-warnings --format all
+```
+
+By default filename conversion failures, load addresses below $0400 and payloads under two bytes stop conversion. With this option the builder reports and excludes those entries before calculating file counts, autostart choices, catalogue entries and payload offsets. The PRG load word does not count towards payload length. The CLI reports skipped entries on standard error. The source remains intact. No output is written if every entry is skipped. Structural image errors, duplicate valid names, address wrap, invalid requested launch targets and capacity failures remain errors.
+
 ## Reading T64 images
 
 Use `python t64cart.py "Games.t64" --format crt --ram-start 0xC000 --info` to build a relocated cartridge. Check that the selected range is unused at run time. The CLI suggests Games-cart as the output stem for a tape source. T64 input supports type-1 PRG and SEQ records. The cartridge title is written to the CRT header as well as the T64 and MDX catalogue.
