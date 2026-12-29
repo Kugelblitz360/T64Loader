@@ -4,7 +4,7 @@ import { assemble } from '../../tools/assemble.mjs'
 
 process.chdir(fileURLToPath(new URL('../../', import.meta.url)))
 mkdirSync('build', { recursive: true })
-for (const name of ['timing', 'channels']) {
+for (const name of ['timing', 'channels', 'resident']) {
   copyFileSync('tests/vice/' + name + '.asm', 'build/test-' + name + '.asm')
   await assemble(['-f', 'plain', '-o', 'test-' + name + '.bin', 'test-' + name + '.asm'])
 }

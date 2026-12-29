@@ -101,14 +101,14 @@ class Packer(unittest.TestCase):
             self.pack("channels")
 
     def test_channel_ram(self):
-        self.add(data=b"\xff\xbfAB")
-        with self.assertRaisesRegex(ValueError, "overlaps"):
-            self.pack("channels")
+        self.add(data=b"\x00\xc0" + b"A" * 2048)
+        _, tape, _ = self.pack("channels")
+        self.assertEqual(tape.read_bytes()[66:70], bytes.fromhex("00c000c8"))
 
     def test_directory_limit(self):
-        for i in range(167):
+        for i in range(175):
             self.add(f"{i}.prg")
-        with self.assertRaisesRegex(ValueError, "maximum 166"):
+        with self.assertRaisesRegex(ValueError, "maximum 174"):
             self.pack("channels")
 
     def test_cartridge_limit(self):

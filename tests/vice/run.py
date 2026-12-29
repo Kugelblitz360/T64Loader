@@ -51,6 +51,18 @@ def test():
     (channels / "DATA.8.rel").write_bytes(b"12345678" * 256 + b"RELTEST!")
     (channels / "CODE.prg").write_bytes(b"\0\x40CODE")
     t64cart.build(channels, Path("channels"), "channels")
+    resident = Path("resident")
+    resident.mkdir()
+    program_image = (ROOT / "build/test-resident.bin").read_bytes()
+    assert len(program_image) == 2048
+    (resident / "!C000.prg").write_bytes(b"\0\xc0" + program_image)
+    (resident / "BYTES.seq").write_bytes(bytes(range(256)))
+    # Fill the first directory window, then cross both 8 and 64 KiB boundaries.
+    for i in range(171):
+        (resident / f"F{i:03}.seq").write_bytes(bytes(300))
+    part = bytes((i * 13 + 19) & 255 for i in range(0x6000))
+    (resident / "PART.prg").write_bytes(b"\x11\x40" + part)
+    t64cart.build(resident, Path("resident"), "channels")
     basic = Path("basic")
     basic.mkdir()
     (basic / "HELLO.seq").write_bytes(b"ABCD\rZYX\r")
@@ -101,6 +113,24 @@ def test():
         directory = Path(machine + ".dir").read_bytes()
         assert b'"D"' in directory and b'REL' in directory and b'"HELLO"' in directory
         print(machine, "channel, BASIC and directory checks passed")
+        monitor(machine, "resident", 0xc7f0,
+                f'bsave "{machine}.reclaimed" 0 c000 c7ff\n'
+                f'bsave "{machine}.guard" 0 03fc 03ff\n'
+                f'bsave "{machine}.part" 0 4011 a010\n'
+                f'bsave "{machine}.handles" 0 3000 3008')
+        handles = Path(machine + ".handles").read_bytes()
+        print(machine, "ten-channel result", handles.hex())
+        assert handles == bytes.fromhex("0a0a0b0511a006005a")
+        assert Path(machine + ".reclaimed").read_bytes() == program_image
+        assert Path(machine + ".guard").read_bytes() == b"\xa5" * 4
+        actual = Path(machine + ".part").read_bytes()
+        assert len(actual) == len(part)
+        if actual != part:
+            diffs = [i for i in range(len(part)) if actual[i] != part[i]]
+            first = diffs[0]
+            raise AssertionError((len(diffs), hex(0x4011+first), hex(0x4011+diffs[-1]),
+                                  actual[first:first+16].hex(), part[first:first+16].hex()))
+        print(machine, "RAM guards, full directory and 24 KiB nested LOAD passed")
 
 
 if __name__ == "__main__":

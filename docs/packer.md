@@ -16,12 +16,12 @@ The first example creates **My Game.t64** and **My Game.crt** next to the input 
 | standard | 768 | 230 | V6 source defaults |
 | fast | 768 | 230 | Standard with C128 acceleration |
 | full | 768 | 230 | Secondary addresses, directory, color RAM, flicker, C128 speed |
-| channels | 2,816 | 166 | Experimental device-8 streams and read-only relative access |
+| channels | 2,560 | 174 | ROM-based device-8 streams and read-only relative access |
 
 ## Inputs
 
 - The scan is nonrecursive. Only .prg, .seq and .rel extensions are recognized, case-insensitively. Other files are ignored. SEQ and REL require the channels profile.
-- Each PRG starts with a two-byte little-endian load address. At least two payload bytes must follow. The packer rejects loads below $0400, addresses that wrap beyond $10000 and programs overlapping $C000–$C7FF in the channels profile. Check run-time scratch memory and subsequent relocated loads separately.
+- Each PRG starts with a two-byte little-endian load address. At least two payload bytes must follow. The packer rejects loads below $0400 and addresses that wrap beyond $10000. The channels profile now permits programs across the entire $C000–$C7FF region. Keep $033C–$03FB available while using the channel hooks.
 - Use 1–16 characters after stripping the extension and any REL size suffix. Lowercase ASCII is converted to uppercase. Allowed characters are letters, digits, internal spaces and the punctuation in `!#%&'()+./;= @-`. This conservative portable subset deliberately excludes wildcard, quote, colon, comma, control and ambiguous PETSCII characters. No silent truncation. Duplicate normalized names are errors.
 - At most one PRG may start with !HHHH, for example !1000.prg. HHHH is a hexadecimal entry address inside that payload. It sorts first. Other files sort by the PETSCII bytes of their normalized names, shorter prefixes first.
 - SEQ files contain exact bytes without a header. Supply PETSCII and carriage returns yourself. A file named PEOPLE.80.rel contains concatenated, already padded 80-byte records and is opened as PEOPLE. Record lengths are 1–254. No partial final record, side sectors or native disk header.

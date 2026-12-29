@@ -32,10 +32,21 @@ Use `LOAD "$",8` followed by `LIST` to replace BASIC memory with the catalogue, 
 
 ## Memory and design
 
-The packer places a 2,816-byte prefix, 64-byte tape header and up to 166 directory entries in bank zero. The final 256 prefix bytes contain an eight-byte signature, 216 bytes for slot-indexed record lengths and a synthetic catalogue entry. The linked BASIC directory follows the T64 data in the CRT. No extra entry is added to the independent tape.
+The loader uses **192 of the cassette buffer's 196 bytes**. The former $C000–$C7FF allocation is available to the program. The installed KERNAL vectors, normal file tables, CPU stack and ordinary KERNAL workspace still serve their usual roles. No extra application RAM is reserved.
 
-The installer copies the service to $C000–$C6FF and reserves $C700–$C7FF for state. V6 retains the cassette buffer. Code in ordinary RAM can select any source bank without losing the running instruction stream. Existing software using that RAM or installing replacement vectors can conflict. The implementation uses self-modifying code, assumes stock ROMs and is not reentrant. Avoid NMI during calls.
+| RAM | Bytes | Purpose |
+|---|---:|---|
+| $033C–$03B9 | 126 | Entry stubs, bank switching, return to caller, RAM copy loop |
+| $03BA–$03E1 | 40 | Ten file entries with one directory index, a two-byte cursor and a record remainder each |
+| $03E2–$03EB | 10 | Selected input, command and status |
+| $03EC–$03F6 | 11 | Temporary work and saved zero-page pointer |
+| $03F7–$03FB | 5 | Current bank, low address, remaining count and PRG header state |
+| $03FC–$03FF | 4 | Unused |
 
-A smaller future implementation could leave the parser in ROM, use a small RAM bank-switch trampoline and allocate channel state only when opened. Wider IEC compatibility would need a separate LISTEN/TALK state machine and a plan for applications accessing CIA pins directly. The current prototype intentionally tests the KERNAL approach first.
+The return address of each RAM entry stub selects a handler in bank 0. ROM handles the name search, directory interpretation, channel selection, REL positioning, errors and LOAD scheduling. The RAM routines briefly unmap the cartridge for a caller's filename, switch to another bank for a byte or page, then restore bank 0. On CHKIN or an active seek, ROM rebuilds the selected stream's cache. The high address lives in the RAM fetch instruction. Closing a file moves the last file's four bytes with the KERNAL table entry.
 
-Build with `node tools/channels.mjs --check`. The script composes the stock-initialization V6 source with [channels.asm](../src/channels.asm) and generates a listing source in build/channels.asm. See [the emulator report](vice-results.md) for what was exercised.
+The 2,560-byte prefix ends with a metadata page containing a signature, record lengths and a synthetic catalogue entry. The T64 header starts at $8A00. The directory at $8A40 holds 174 entries before reaching $A000. The linked BASIC catalogue follows the T64 data in the CRT. The independent tape has no artificial entries.
+
+The loader assumes stock ROMs, uses self-modifying code and cannot be re-entered. Do not use the cassette buffer for other purposes or call these hooks from interrupt handlers. Code that bypasses the KERNAL and operates the IEC pins directly still bypasses this implementation. The channels profile uses the normal clock on both machines.
+
+Build the standalone [ACME source](../src/channels.asm) with `node tools/channels.mjs --check`. Use the matching packer to populate the metadata. Existing CRTs retain their embedded loader and must be rebuilt from the original directory to free the old RAM. See [the VICE report](vice-results.md).

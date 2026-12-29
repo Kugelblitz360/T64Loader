@@ -22,7 +22,6 @@ ENTRY = struct.Struct("<BBHH2xI4x16s")
 BANK = 8192
 LIMIT = 128 * BANK
 TAG = b"T64REL01"
-RESIDENT = (0xC000, 0xC800)
 
 
 @dataclass(frozen=True)
@@ -72,8 +71,6 @@ def collect(folder, profile):
             start, data = int.from_bytes(data[:2], "little"), data[2:]
             if start < 0x400:
                 raise ValueError(f"{path.name}: load below $0400 risks overwriting the loader")
-            if profile == "channels" and start < RESIDENT[1] and start + len(data) > RESIDENT[0]:
-                raise ValueError(f"{path.name}: overlaps channel code at $C000-$C7FF")
         else:
             if profile != "channels":
                 raise ValueError(f"{path.name}: use --profile channels for SEQ or REL")
