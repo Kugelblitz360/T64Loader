@@ -147,6 +147,23 @@ class Packer(unittest.TestCase):
             for pos in range(8192,len(rom),8192):
                 self.assertEqual(rom[pos:pos+256], rom[:256])
 
+    def test_manual_channel_limits(self):
+        self.add()
+        variants = set()
+        for profile in tc.CHANNELS:
+            self.assertEqual(tc.read_loader(profile), tc.read_loader(profile, 10))
+            for n in range(1, 11):
+                _, _, crt = self.pack(profile, max_channels=n, force=True)
+                loader = crt.read_bytes()[80:2128]
+                self.assertEqual(loader, tc.read_loader(profile, n))
+                variants.add(loader)
+            for n in (0, 11):
+                with self.assertRaisesRegex(ValueError, "max-channels"):
+                    self.pack(profile, max_channels=n, force=True)
+        self.assertEqual(len(variants), 20)
+        with self.assertRaisesRegex(ValueError, "max-channels"):
+            self.pack("compact", max_channels=3, force=True)
+
     def test_mirror_capacity(self):
         loader = tc.read_loader("channels")
         for pages, banks in ((239, 8), (240, 16)):

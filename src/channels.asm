@@ -2,6 +2,9 @@
 ; Assemble directly with ACME. Append a page-aligned MDX directory with t64cart.py.
 ; All private resident code and data live in the cassette buffer.
 !ifndef C128_FAST { C128_FAST = 0 } ; ACME -DC128_FAST=1 for accelerated LOAD
+!ifndef MAX_CHANNELS { MAX_CHANNELS = 10 }
+!if MAX_CHANNELS < 1 { !error "Need at least one channel" }
+!if MAX_CHANNELS > 10 { !error "KERNAL supports ten channels" }
 lat=$0259
 fat=$0263
 sat=$026d
@@ -78,10 +81,24 @@ fetchData:
     clc
     rts
 enter:
-    lda ptr
-    sta oldL
-    lda ptr+1
-    sta oldH
+    cld
+    stx savedX
+    sty savedY
+    ; Remove the JSR address below port, A and P. Preserve P and port for leave.
+    pla
+    sta portTmp
+    pla
+    sta savedA+1
+    pla
+    tay
+    pla
+    tax
+    pla
+    tya
+    pha
+    lda portTmp
+    pha
+    jsr savePtr
     jsr invoke
 finish:
     sta savedA+1
@@ -96,9 +113,105 @@ restore:
     sta ptr
     lda oldH
     sta ptr+1
+    ldy savedY
+    lda savedX
+    pha
+    ldx #workEnd-gate-1
+-   lda image,x
+    sta gate,x
+    dex
+    bpl -
+    pla
+    tax
+    lda #$80
     jmp leave
 
-!if * > $8100 { !error "Mirror overflow" }
+; Each stub's JSR return low byte selects its corresponding ROM handler.
+; The high byte is discarded. All stubs must be on the same page.
+vOpen=$033c
+vClose=vOpen+3
+vInput=vClose+3
+vOutput=vInput+3
+vClear=vOutput+3
+vRead=vClear+3
+vWrite=vRead+3
+vGet=vWrite+3
+vAll=vGet+3
+vLoad=vAll+3
+seed: jsr gate
+image:
+!pseudopc vLoad+3 {
+gate:
+    php
+    sei
+    pha
+    lda $01
+    pha
+    lda #$37
+    sta $01
+    lda #0
+    sta $de00
+    jmp enter
+leave:
+    sta $de00
+    pla
+    sta $01
+    plp
+savedA: lda #0
+action:
+    clc                        ; CLC/SEC + RTS, or JMP to stock service
+    rts
+    nop
+vSave:
+    clc
+    rts
+
+; Fetch from the caller's address space, including RAM hidden by bank 0.
+readHidden:
+    sta $de00
+    lda ($bb),y
+    stx $de00                  ; X=0
+    rts
+codeEnd:
+; No nested calls. While ROM is active the entry gate doubles as scratch.
+; Restore it from the mirrored ROM image before unmapping any bank.
+savedX = gate
+savedY = gate+1
+oldL = gate+2
+oldH = gate+3
+tempL = gate+4
+tempH = gate+5
+sizeL = gate+6
+sizeH = gate+7
+rec = gate+8
+bank = gate+9
+offset = gate+10
+nameLen = gate+11
+first = gate+12
+oldClock = first
+portTmp = first
+workEnd = gate+13
+!if workEnd > leave { !error "Gate scratch overflow" }
+
+inIndex = codeEnd
+cmdLen = inIndex+1
+cmd = cmdLen+1
+statusPos = cmd+6
+curPage = statusPos+1
+curBank = curPage+1
+leftL = curBank+1
+leftH = leftL+1
+header = leftH+1
+slot = header+1
+posL = slot+MAX_CHANNELS
+posH = posL+MAX_CHANNELS
+remain = posH+MAX_CHANNELS
+ramEnd = remain+MAX_CHANNELS
+}
+!if ramEnd != $033c+85+4*MAX_CHANNELS { !error "Unexpected resident size" }
+
+!if image+workEnd-gate > $8100 { !error "Mirror overflow" }
+; The rest of the install image may cross the page boundary.
 cold:
     sei
     cld
@@ -116,6 +229,7 @@ cold:
     jsr $e453
     jsr $e3bf
     jsr install
+    jsr savePtr
     lda launchPC+1
     beq basic
     sta action+2
@@ -140,6 +254,12 @@ startProgram:
     pha
     jmp tail
 
+savePtr:
+    lda ptr
+    sta oldL
+    lda ptr+1
+    sta oldH
+    rts
 install:
     php
     sei
@@ -148,9 +268,15 @@ install:
 -   sta codeEnd-1,y
     dey
     bne -
-    ldy #codeEnd-$033c
--   lda image-1,y
-    sta $033b,y
+    ldy #codeEnd-vLoad
+-   lda seed-1,y
+    sta vLoad-1,y
+    dey
+    bne -
+    ; Propagate the final JSR backwards, three bytes at a time.
+    ldy #vLoad-vOpen
+-   lda vOpen+2,y
+    sta vOpen-1,y
     dey
     bne -
     ldx #25
@@ -163,95 +289,6 @@ install:
 vectors:
     !word vOpen,vClose,vInput,vOutput,vClear,vRead,vWrite,$f6ed,vGet,vAll
     !word $fe66,vLoad,vSave
-
-; Each stub's JSR return low byte selects its corresponding ROM handler.
-; The high byte is discarded. All stubs must be on the same page.
-image:
-!pseudopc $033c {
-vOpen:   jsr gate
-vClose:  jsr gate
-vInput:  jsr gate
-vOutput: jsr gate
-vClear:  jsr gate
-vRead:   jsr gate
-vWrite:  jsr gate
-vGet:    jsr gate
-vAll:    jsr gate
-vLoad:   jsr gate
-gate:
-    sta savedA+1
-    stx savedX+1
-    sty savedY+1
-    pla
-    tax
-    pla
-    php
-    sei
-    cld
-    lda $01
-    pha
-    lda #$37
-    sta $01
-    lda #0
-    sta $de00
-    jmp enter
-leave:
-    lda #$80
-    sta $de00
-    pla
-    sta $01
-    plp
-savedX: ldx #0
-savedY: ldy #0
-savedA: lda #0
-action:
-    clc                        ; CLC/SEC + RTS, or JMP to stock service
-    rts
-    nop
-vSave:
-    clc
-    rts
-
-; Fetch from the caller's address space, including RAM hidden by bank 0.
-getName:
-    lda #$80
-    sta $de00
-    lda ($bb),y
-    stx $de00                  ; X=0
-    rts
-codeEnd:
-; Four bytes per KERNAL file-table index. No extra allocation for channel 15.
-slot       = codeEnd+0
-posL       = codeEnd+10
-posH       = codeEnd+20
-remain     = codeEnd+30
-inIndex    = codeEnd+40
-cmdLen     = codeEnd+41
-cmd        = codeEnd+42
-statusPos  = codeEnd+48
-curPage    = codeEnd+49
-; Transient working bytes. Nothing is reserved in the application's RAM.
-oldL       = codeEnd+50
-oldH       = codeEnd+51
-tempL      = codeEnd+52
-tempH      = codeEnd+53
-sizeL      = codeEnd+54
-sizeH      = codeEnd+55
-rec        = codeEnd+56
-bank       = codeEnd+57
-offset     = codeEnd+58
-nameLen    = codeEnd+59
-first      = codeEnd+60
-oldClock   = first           ; name parsing is over before bulk copying starts
-; Selected stream only. curPage is the current high byte of its address.
-curBank    = codeEnd+61
-curLow     = codeEnd+62
-leftL      = codeEnd+63
-leftH      = codeEnd+64
-header     = codeEnd+65
-ramEnd = codeEnd+66
-}
-!if ramEnd > $03d9 { !error "Resident area exceeds 157 bytes" }
 
 ; X is an offset in steps of three, so the handler table has a pad byte.
 handlers:
@@ -279,7 +316,7 @@ invoke:
     pha
     lda handlers-(vOpen+2-$0300),x
     pha
-    ldx savedX+1
+    ldx savedX
     lda savedA+1
     rts
 ; Tail calls must run after unmapping the cartridge. Discard invoke's return.
@@ -309,7 +346,7 @@ already:
     sec
     rts
 +   ldx nopen
-    cpx #10
+    cpx #MAX_CHANNELS
     bcc +
     lda #1
     sec
@@ -317,9 +354,7 @@ already:
 +   lda $b9
     jsr findSA
     bcc already
-    lda $b9
-    and #15
-    cmp #15
+    cmp #$6f             ; failed findSA leaves normalized SA in A
     bne chFile
     lda $b7
     beq register
@@ -334,10 +369,10 @@ already:
     cpy cmdLen
     bcc -
     jsr execute
-    jmp register
+    beq register
 badCommand:
     jsr syntax
-    jmp register
+    beq register
 chFile:
     jsr lookup
     bcc +
@@ -395,6 +430,7 @@ noLF:
     sec
     rts
 findCart:
+    txa
     jsr findLF
     bcs noLF
     lda fat,x
@@ -439,6 +475,8 @@ localClose:
     lda sat,y
     sta sat,x
 moveState:
+    cpy #MAX_CHANNELS
+    bcs closed
     cpy inIndex
     bne +
     stx inIndex
@@ -450,10 +488,10 @@ moveState:
     sta posH,x
     lda remain,y
     sta remain,x
+closed:
     clc
     rts
 chInput:
-    txa
     jsr findCart
     bcc +
     ldx #<$f20e
@@ -467,7 +505,6 @@ chInput:
     sta $99
     bne channelReady
 chOutput:
-    txa
     jsr findCart
     bcc +
     ldx #<$f250
@@ -517,6 +554,9 @@ clearOut:
 
 ; Cartridge-off reads avoid reserving a 16-byte name buffer and allow names
 ; under $8000-$9fff. OPEN compares padded names. LOAD keeps V6 prefix matching.
+getName:
+    lda #$80
+    jmp readHidden
 lookup:
     ldx #0
     ldy #0
@@ -713,13 +753,13 @@ load:
     clc
     adc $ac
     sta oldL
-    sta savedX+1
+    sta savedX
     iny
     lda (ptr),y
     tax
     adc $ad
     sta oldH
-    sta savedY+1
+    sta savedY
     iny
     lda (ptr),y
     bmi unwindFail
@@ -788,8 +828,6 @@ countBytes:
     lda #0
     sta leftH
 +   ; Divide the logical page by 31, folding a carry as 8 banks + 8 pages.
-    lda tempL
-    sta curLow
     ldy #sourceBank
     lda (ptr),y
     sta curBank
@@ -817,17 +855,14 @@ reduce:
     rts
 
 chGet:
-    lda $99
-    cmp #8
-    beq fromCart
     ldx #<$f13e
-    ldy #>$f13e
-    jmp foreign
+    bne inputService
 chRead:
+    ldx #<$f157
+inputService:
     lda $99
     cmp #8
     beq fromCart
-    ldx #<$f157
     ldy #>$f157
     jmp foreign
 fromCart:
@@ -875,12 +910,13 @@ payload:
     lda curBank
     bmi exhausted
     pha
-    lda curLow
+    lda posL,x
     sta ptr
     lda curPage
     sta ptr+1
-    inc curLow
+    inc posL,x
     bne +
+    inc posH,x
     inc curPage
     lda curPage
     cmp #$a0
@@ -888,10 +924,6 @@ payload:
     lda #$81
     sta curPage
     inc curBank
-+   ldx inIndex
-    inc posL,x
-    bne +
-    inc posH,x
 +   lda remain,x
     beq +
     dec remain,x

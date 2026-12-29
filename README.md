@@ -14,7 +14,7 @@ python tools/t64cart.py "Database.d64" --profile channels
 python tools/t64cart.py "Database.d81" --profile channels-fast
 ```
 
-Each command writes a T64 export and a CRT beside its input. Read [the packer guide](docs/packer.md) for filename validation and profiles. The separate [experimental channels build](docs/channels.md) adds device-8 streams, a linked directory and read-only REL positioning. Both channel builds use a 2 KiB ROM prefix, one shared ROM page per bank and 157 bytes in the cassette buffer. Choose `channels-fast` for accelerated C128 LOAD.
+Each command writes a T64 export and a CRT beside its input. Read [the packer guide](docs/packer.md) for filename validation and profiles. The separate [experimental channels build](docs/channels.md) adds device-8 streams, a linked directory and read-only REL positioning. Both channel builds use a 2 KiB ROM prefix, one shared ROM page per bank and 125 bytes in the cassette buffer with all ten slots. Optionally select `--max-channels 1` through `--max-channels 10` to reserve 85 fixed bytes plus four per slot. Choose `channels-fast` for accelerated C128 LOAD.
 
 ### Starting with an existing T64
 

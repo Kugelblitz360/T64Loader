@@ -32,16 +32,44 @@ Use `LOAD "$",8` followed by `LIST` to replace BASIC memory with the catalogue, 
 
 ## Memory and design
 
-The loader occupies **157 bytes**. The first 91 bytes are code and the remaining 66 are state. The program can use $03D9–$03FF and the full $C000–$C7FF area. Standard KERNAL vectors, file tables, stack and working pointers are still used.
+The default ten-slot build occupies **125 bytes** at $033C–$03B8. The program can use $03B9–$03FF and the full $C000–$C7FF area. The CPU stack, KERNAL vectors, file tables and working pointers retain their ordinary roles.
 
 | RAM | Bytes | Purpose |
 |---|---:|---|
-| $033C–$0396 | 91 | Vector stubs, entry and exit, SAVE and cartridge-off filename reads |
-| $0397–$03BE | 40 | Ten directory slots, cursor pairs and record remainders |
-| $03BF–$03C8 | 10 | Selected input, command buffer, status cursor and stream page |
-| $03C9–$03D3 | 11 | Temporary work and saved zero-page pointer |
-| $03D4–$03D8 | 5 | Stream bank, low address, remaining count and PRG header state |
-| $03D9–$03FF | 39 | Unused by this loader |
+| $033C–$0359 | 30 | Ten JSR entry stubs |
+| $035A–$036B | 18 | Entry gate, also temporary workspace while mapped |
+| $036C–$0382 | 23 | Exit and return, SAVE and hidden filename reads |
+| $0383–$038B | 9 | Selected input, six command bytes, length and status cursor |
+| $038C–$0390 | 5 | Stream page, bank, two-byte remaining count and PRG header state |
+| $0391–$03B8 | 40 | Four arrays of ten bytes each |
+| $03B9–$03FF | 71 | Unused by the loader |
+
+### How the loader frees 32 bytes
+
+Each vector stub pushes a unique return address. The gate saves flags, A and the CPU port before mapping ROM. ROM consumes the stub address to select the service. It saves X and Y and uses the first 13 bytes of the idle gate as workspace. The mirrored exit copies those 13 bytes back before it disables ROM or transfers control to a stock service. The installer generates all ten JSRs from one seed. This design still requires non-reentrant calls. Never invoke the hooks from IRQ or NMI handlers.
+
+Relative to the 157-byte build, resident code shrinks from 91 to 71 bytes. Reusing the gate eliminates 11 separate scratch bytes. Reading the low address directly from the selected file cursor saves one more. Restoration adds work on every intercepted call, including each streamed byte. The LOAD loop itself is unchanged.
+
+Each file-table slot keeps an eight-bit directory index, a 16-bit position and a REL remainder byte. A three-byte record containing just index and position would lose the distinction between end of record and the beginning of the next record at the same offset. A shared bitmap could encode this distinction, but would also require calculating the remaining record length on reselection and moving bits on CLOSE. The 125-byte design keeps constant-time access to the remainder.
+
+### Manual file-table limit
+
+Use `--max-channels N` with either channels profile or assemble with ACME `-DMAX_CHANNELS=N`. The default is 10. The builder never infers a smaller value from the number of files. Resident size is **85 + 4 × N bytes**. The first free address is $0391 + 4 × N.
+
+| Slots | Resident bytes | First free | Free bytes |
+|---:|---:|---|---:|
+| 10 | 125 | $03B9 | 71 |
+| 9 | 121 | $03B5 | 75 |
+| 8 | 117 | $03B1 | 79 |
+| 7 | 113 | $03AD | 83 |
+| 6 | 109 | $03A9 | 87 |
+| 5 | 105 | $03A5 | 91 |
+| 4 | 101 | $03A1 | 95 |
+| 3 | 97 | $039D | 99 |
+| 2 | 93 | $0399 | 103 |
+| 1 | 89 | $0395 | 107 |
+
+Count simultaneous KERNAL file-table entries, including the command channel, repeated opens of the same file and other devices. Device 8 rejects an OPEN with carry set and error 1 when the table already has N entries. Other devices retain stock handling. An OPEN command on channel 15 used alongside a REL stream needs at least two slots. LOAD does not allocate a slot. The directory limit stays at 254 files.
 
 ### Why one shared page
 
@@ -73,6 +101,6 @@ LOAD saves $AC/$AD on the stack, uses them for the destination and $AE/$AF for t
 
 ### Optional C128 clock switch
 
-Choose `--profile channels-fast` or assemble [channels.asm](../src/channels.asm) with `-DC128_FAST=1`. The normal build defaults to zero. The fast version saves $D030 at $03D3, reusing a byte after name parsing. It sets bit zero for bulk LOAD, including autostart and catalogue loads. It restores the original register when copying completes or a bank overflow aborts a transfer. OPEN, CHRIN, GETIN and command handling do not change clock speed. The code does not blank the display. Expect possible disruption of the C128 40-column picture during an accelerated transfer.
+Choose `--profile channels-fast` or assemble [channels.asm](../src/channels.asm) with `-DC128_FAST=1`. The normal build defaults to zero. The fast version saves $D030 at $0366, reusing a byte after name parsing. It sets bit zero for bulk LOAD, including autostart and catalogue loads. It restores the original register when copying completes or a bank overflow aborts a transfer. OPEN, CHRIN, GETIN and command handling do not change clock speed. The code does not blank the display. Expect possible disruption of the C128 40-column picture during an accelerated transfer.
 
 Run `node tools/channels.mjs --check` to rebuild both prefixes. Use the matching [packer](packer.md) to create the directory and payload pages. Rebuild previous cartridges from the original files. The implementation assumes stock ROMs, uses self-modifying code and cannot be re-entered. Do not overwrite the resident bytes or call these hooks from interrupt handlers. Code that bypasses the KERNAL and operates the IEC pins directly still bypasses this implementation. See [the emulator report](vice-results.md).

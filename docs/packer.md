@@ -1,11 +1,12 @@
 # Building a Magic Desk cartridge on the PC
 
-The standalone `t64cart-mirror.py` requires Python 3.10+ and contains all six bank-zero prefixes. Inside the source ZIP it is named `t64cart.py`. The development version at `tools/t64cart.py` reads `bin/` instead. Run `python tools/standalone.py` to regenerate the single-file distribution.
+The standalone `t64cart-125.py` requires Python 3.10+ and contains all six profiles and every channel-limit variant. Inside the source ZIP it is named `t64cart.py`. The development version at `tools/t64cart.py` reads `bin/` instead. Run `python tools/standalone.py` to regenerate the single-file distribution.
 
 ```sh
-python t64cart-mirror.py "My Game" --profile channels
-python t64cart-mirror.py "Disk 1.d64" --profile channels-fast
-python t64cart-mirror.py "Database.d81" --title "MY DATABASE" -o out/database
+python t64cart-125.py "My Game" --profile channels
+python t64cart-125.py "Disk 1.d64" --profile channels-fast
+python t64cart-125.py "Small Game" --profile channels --max-channels 4
+python t64cart-125.py "Database.d81" --title "MY DATABASE" -o out/database
 ```
 
 The program creates a separate **.t64** and **.crt** beside the input or at the selected output stem. It checks both paths before writing. Use `--force` to replace existing regular output files. The tool uses only the Python standard library. VICE and ACME are needed only to rerun emulator tests or build new loader binaries.
@@ -20,6 +21,8 @@ The program creates a separate **.t64** and **.crt** beside the input or at the 
 | channels-fast | 2,048 B | 254 | Same extended loader with temporary C128 acceleration for LOAD |
 
 The extended builds are separate experiments. Their CRTs contain an [MDX2MIR1 index](channels.md) and aligned payloads. The independent T64 is an interchange export. Concatenating that T64 with an extended prefix will not produce a working cartridge. The four original V6 profiles still use a T64 inside the ROM.
+
+The two channel profiles default to ten file-table slots (125 resident bytes). Use `--max-channels N` only when you know the peak simultaneous KERNAL file count, including other devices and channel 15. Values 1–10 reserve 85 + 4 × N bytes. See the [memory map](channels.md#manual-file-table-limit). The standalone builder includes every variant. In the source tree, `bin/ChannelLimits.bin` contains nine 2 KiB normal prefixes in ascending order followed by nine accelerated ones. The development builder selects exactly one prefix. Rebuild with `node tools/channels.mjs` and copy the two default binaries and ChannelLimits.bin from build/ to bin/ before regenerating the standalone.
 
 ## Reading disks
 

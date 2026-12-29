@@ -271,8 +271,10 @@ def write(path, content, force):
         Path(tmp.name).unlink(missing_ok=True)
 
 
-def build(folder, base, profile="compact", title="T64LOADER", force=False):
-    loader = read_loader(profile)
+def build(folder, base, profile="compact", title="T64LOADER", force=False, max_channels=None):
+    if max_channels is not None and (profile not in CHANNELS or max_channels not in range(1, 11)):
+        raise ValueError("--max-channels needs a channels profile and a limit of 1 through 10")
+    loader = read_loader(profile, max_channels)
     if loader[4:9] != b"\xc3\xc2\xcd80" or len(loader) % 256:
         raise ValueError("invalid loader prefix")
     files = collect(folder, profile)
@@ -299,7 +301,11 @@ def build(folder, base, profile="compact", title="T64LOADER", force=False):
     return files, t64, crt
 
 
-def read_loader(profile):
+def read_loader(profile, max_channels=None):
+    if max_channels is not None and max_channels < 10:
+        index = 9 * CHANNELS.index(profile) + max_channels - 1
+        data = (ROOT / "bin" / "ChannelLimits.bin").read_bytes()
+        return data[index*2048:(index+1)*2048]
     return (ROOT / "bin" / LOADERS[profile]).read_bytes()
 
 
@@ -308,6 +314,8 @@ def main():
     parser.add_argument("input", type=Path, help="directory, .d64 or .d81")
     parser.add_argument("-o", "--output", type=Path, help="output stem without extension")
     parser.add_argument("--profile", choices=LOADERS, help="default: channels for disks, compact for folders")
+    parser.add_argument("--max-channels", type=int, choices=range(1, 11),
+                        help="KERNAL file-table slots available to channels profiles (default 10)")
     parser.add_argument("--title", default="T64LOADER", help="up to 24 PETSCII characters")
     parser.add_argument("--force", action="store_true", help="replace existing .t64 and .crt")
     args = parser.parse_args()
@@ -316,7 +324,7 @@ def main():
     base = args.output or (folder.with_suffix("") if disk else folder)
     profile = args.profile or ("channels" if disk else "compact")
     try:
-        files, t64, crt = build(folder, base, profile, args.title, args.force)
+        files, t64, crt = build(folder, base, profile, args.title, args.force, args.max_channels)
     except (OSError, ValueError) as exc:
         parser.error(str(exc))
     for f in files:

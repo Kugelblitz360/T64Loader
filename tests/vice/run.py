@@ -98,6 +98,15 @@ def test():
     for profile in t64cart.CHANNELS:
         for folder in (basic, resident, channels):
             t64cart.build(folder, Path(folder.name + "-" + profile), profile)
+    for n in range(1, 11):
+        folder = Path(f"limit{n}")
+        folder.mkdir()
+        code = bytearray((ROOT / "build/test-limits.bin").read_bytes())
+        code[3] = n
+        (folder / "!1000.prg").write_bytes(b"\0\x10" + code)
+        (folder / "F.seq").write_bytes(b"ABCD")
+        for profile in t64cart.CHANNELS:
+            t64cart.build(folder, Path(f"limit{n}-{profile}"), profile, max_channels=n)
     # Force the timed file to begin at the very last ROM page. The second
     # page must fail with carry set and the original $D030 restored.
     corrupt = bytearray(Path("channels-fast.crt").read_bytes())
@@ -159,14 +168,14 @@ def test():
             print(machine, "channel, BASIC and directory checks passed")
             monitor(machine, "resident-" + profile, 0xc7f0,
                     f'bsave "{machine}-{profile}.reclaimed" 0 c000 c7ff\n'
-                    f'bsave "{machine}-{profile}.guard" 0 03d9 03ff\n'
+                    f'bsave "{machine}-{profile}.guard" 0 03b9 03ff\n'
                     f'bsave "{machine}-{profile}.part" 0 4011 a010\n'
                     f'bsave "{machine}-{profile}.handles" 0 3000 3008')
             handles = Path(machine + "-" + profile + ".handles").read_bytes()
             print(machine, "ten-channel result", handles.hex())
             assert handles == bytes.fromhex("0a0a0b0511a006005a")
             assert Path(machine + "-" + profile + ".reclaimed").read_bytes() == program_image
-            assert Path(machine + "-" + profile + ".guard").read_bytes() == b"\xa5" * 39
+            assert Path(machine + "-" + profile + ".guard").read_bytes() == b"\xa5" * 71
             actual = Path(machine + "-" + profile + ".part").read_bytes()
             assert len(actual) == len(part)
             if actual != part:
@@ -176,6 +185,14 @@ def test():
                                       actual[first:first+16].hex(), part[first:first+16].hex()))
             print(machine, "RAM guards, full directory and 24 KiB nested LOAD passed")
 
+            for n in range(1, 11):
+                monitor(machine, f"limit{n}-{profile}", 0x1100,
+                        'bsave "limit.result" 0 3000 3006\nbsave "limit.guard" 0 033c 03ff')
+                result = Path("limit.result").read_bytes()
+                assert result == bytes([n, 1, n, 65, 66, 0, 90]), (machine, profile, n, result)
+                guard = Path("limit.guard").read_bytes()[85+4*n:]
+                assert guard == bytes([165]) * (111-4*n), (machine, profile, n, guard)
+            print(machine, profile, "limits 1-10, overflow, resume and guards passed")
         monitor(machine, "overflow", 0x1100, f'bsave "{machine}.error" 0 c000 c00b')
         error = Path(machine + ".error").read_bytes()
         assert error[1] & 1 and error[0] == error[8] == (252 if machine == "x128" else 255)
