@@ -1,6 +1,6 @@
 # T64Loader desktop builder
 
-Double-click **T64Loader.pyw** on Windows. The single file includes the Python builder and all patchable templates. It needs Python 3.10+ with Tk. No assembler, extra pip packages or network connection are needed. If .pyw has no file association, run `python T64Loader.pyw` from its folder.
+Run **T64Loader.exe** from the standalone Windows x64 ZIP. For the Python edition, open **T64Loader.pyw**. The single file includes the Python builder and all patchable templates. It needs Python 3.10+ with Tk. No assembler, extra pip packages or network connection are needed. If .pyw has no file association, run `python T64Loader.pyw` from its folder.
 
 ## Make a cartridge
 

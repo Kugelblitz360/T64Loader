@@ -20,6 +20,8 @@ jobs:
         run: node tests/loader.mjs
       - name: Verify experimental channel build
         run: node tools/channels.mjs --check
+      - name: Compare autostart menu
+        run: node tools/menu.mjs --check
       - name: Check patchable templates
         run: node tools/templates.mjs --check
       - name: Check directory packer

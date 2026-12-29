@@ -24,6 +24,8 @@ for (const family of families) {
         defs.MAX_CHANNELS = count
         for (const [k,v] of Object.entries(defs)) args.push('-D'+k+'='+v)
       } else {
+        // Instrument the temporary assembly only. Keep the V6 source unchanged.
+        code = code.replace(/^    lda DIR\r?\n    beq basic/m, 'autoCheck:\n$&')
         defs.ALT_CRT_INIT = +(family !== 'compact')
         defs.LOAD_UNDER_0400 = +(family === 'standard')
         for (const [k,v] of Object.entries(defs)) {

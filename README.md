@@ -1,4 +1,8 @@
-# T64Loader V6
+# T64Loader V7
+
+[Release notes](docs/V7.md) · [Desktop guide](docs/desktop.md) · [Command line](docs/packer.md) · [Original V6 release](https://github.com/Kugelblitz360/T64Loader/releases/tag/V6)
+
+V6 remains active as **Loader only**. Its [original source tree](https://github.com/Kugelblitz360/T64Loader/tree/V6), [complete binary package](https://github.com/Kugelblitz360/T64Loader/releases/download/V6/T64Loader_V6.zip) and all ten [prebuilt prefixes](bin/) remain available. V7 adds the builder, optional program menu and experimental MDX loader with channels.
 
 Turn a multi-file T64 tape image into a Magic Desk cartridge for the Commodore 64. T64Loader installs a RAM routine at the KERNAL LOAD vector. Programs can keep loading files by name while the cartridge supplies the bytes from 8 KiB ROM banks.
 
@@ -6,7 +10,7 @@ Turn a multi-file T64 tape image into a Magic Desk cartridge for the Commodore 6
 
 ## Desktop builder
 
-Open **T64Loader.pyw** from the preview ZIP with Python 3.10+ and Tk. Choose a directory or T64, D64 or D81 image, set the cartridge title and output filename, and review the live tape buffer map before building. The standalone app includes the builder and all templates. See the [desktop guide](docs/desktop.md).
+Run **T64Loader.exe** from the Windows x64 ZIP, or open **T64Loader.pyw** from the V7 full ZIP with Python 3.10+ and Tk. Choose a directory or T64, D64 or D81 image, set the cartridge title and output filename, and review the live tape buffer map before building. The standalone app includes the builder and all templates. See the [desktop guide](docs/desktop.md).
 
 Select **[Create Loader Menu](docs/desktop.md#create-loader-menu)** or use `--menu` to autostart a separate PETSCII menu PRG with up to seven programs, keyboard controls and joystick port 2 support.
 
@@ -20,7 +24,7 @@ python tools/t64cart.py "Database.d64" --profile channels
 python tools/t64cart.py "Database.d81" --profile channels-fast
 ```
 
-Each command writes a T64 export and a CRT beside its input. Use `--format all --start-bank 0x0A --info` for a raw bank-A segment as well as a bootable CRT with a bank-zero launcher. The standalone `t64cart.py` at the root of the preview ZIP includes all templates. Read [the packer guide](docs/packer.md) for filename validation and profiles. The separate [experimental channels build](docs/channels.md) adds device-8 streams, a linked directory and read-only REL positioning. Both default channel builds use a 2 KiB ROM prefix, one shared ROM page per bank and 125 bytes in the cassette buffer with all ten slots. Optionally select `--max-channels 1` through `--max-channels 10` to reserve 85 fixed bytes plus four per slot. Choose `channels-fast` for accelerated C128 LOAD.
+Each command writes a T64 export and a CRT beside its input. Use `--format all --start-bank 0x0A --info` for a raw bank-A segment as well as a bootable CRT with a bank-zero launcher. The standalone `t64cart.py` at the root of the V7 full ZIP includes all templates. Read [the packer guide](docs/packer.md) for filename validation and profiles. The separate [experimental channels build](docs/channels.md) adds device-8 streams, a linked directory and read-only REL positioning. Both default channel builds use a 2 KiB ROM prefix, one shared ROM page per bank and 125 bytes in the cassette buffer with all ten slots. Optionally select `--max-channels 1` through `--max-channels 10` to reserve 85 fixed bytes plus four per slot. Choose `channels-fast` for accelerated C128 LOAD.
 
 ### Starting with an existing T64
 

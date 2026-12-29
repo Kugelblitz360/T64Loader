@@ -1,6 +1,14 @@
 # Changelog
 
-## V6
+## [V7](docs/V7.md)
+
+- Build CRT, T64 and raw BIN outputs from folders, tapes and disks with the desktop app or Python CLI.
+- Add patchable templates, RAM relocation, bank selection, SYS detection and optional filtering of directory art.
+- Add the experimental MDX loader with 1–10 read-only channels, a 125-byte maximum resident footprint and optional C128 acceleration.
+- Generate a separate seven-program autostart menu for both loader families.
+- Retain the original V6 assembler source and all ten released binaries unchanged.
+
+## [V6](https://github.com/Kugelblitz360/T64Loader/releases/tag/V6)
 
 - Separate cold autostart from ordinary LOAD returns. Balance SAVE and error paths and preserve the caller's device number and CPU port.
 - Handle file-name limits, unused slots, empty ranges and relocated destinations. Return the exclusive end address in X/Y and optionally in zero page.
