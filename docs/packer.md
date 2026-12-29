@@ -26,7 +26,7 @@ The two channel profiles default to ten file-table slots (125 resident bytes). U
 
 ## Output and placement
 
-`input` is a directory, D64 or D81. Use `-o STEM` or `--output STEM` to change the destination without adding an extension. Use `--title` for up to 24 portable PETSCII characters (default T64LOADER). Use `--help` for command syntax.
+`input` is a directory, T64, D64 or D81. Use `-o STEM` or `--output STEM` to change the destination without adding an extension. Use `--title` for up to 24 portable PETSCII characters (default T64LOADER). Use `--help` for command syntax.
 
 | Option | Effect |
 |---|---|
@@ -35,6 +35,7 @@ The two channel profiles default to ten file-table slots (125 resident bytes). U
 | `--format bin` | A raw segment starting with the selected loader, rounded up to complete 8 KiB banks. No CRT header, CHIP packets, leading banks or boot menu. |
 | `--format t64` | Interchange tape only. The tape carries no cartridge patches. |
 | `--format all` | Write T64, BIN and CRT. |
+| `--ram-start ADDRESS` | Resident RAM base, default 0x033C. Use 0xC000 for a custom address in hex. See the [desktop memory guide](desktop.md#ram-address). |
 | `--start-bank N` | Physical loader bank 0–127, default 0. Decimal 10, 0x0A, A and 0A all select bank ten. Quote '$0A' in PowerShell. |
 | `--size N` | Physical capacity in KiB. Choose 64, 128, 256, 512 or 1024. Also accepts 256K and 1MiB. Default is the smallest fitting size. |
 | `--info` | Print actual prefix length, resident RAM, directory capacity, used ROM, bank range and insertion offset while building. |
@@ -69,9 +70,13 @@ The profile table gives defaults. Custom flags can grow a compact prefix to 768 
 
 ## Rebuilding templates
 
-The Python builder reads `bin/templates.dat`. The standalone embeds the same compressed catalogue. The family and five feature bits select an ACME layout. Zero and nonzero banks have separate templates. The generator compares builds to locate immediate bank operands, derives MDX array and limit adjustments and records V6 autostart symbols. The builder patches a fresh copy. Only that prefix goes into the generated image.
+The Python builder reads `bin/templates.dat`. The standalone embeds the same compressed catalogue. The family and five feature bits select an ACME layout. Zero and nonzero banks have separate templates. The generator compares builds to locate immediate bank operands, derives MDX array and limit adjustments and records V6 autostart symbols. Page-shifted builds identify resident address operands. The builder patches a fresh copy, including split V6 vector bytes and the MDX dispatch offsets. Only that prefix goes into the generated image.
 
 Developers can run `node tools/templates.mjs`, copy `build/templates.dat` to `bin/templates.dat`, then run `node tools/templates.mjs --check`, `node tools/checksums.mjs` and `python tools/standalone.py`. The final command creates `build/t64cart.py`. The earlier published V6 binaries and MDX bank-zero reference builds remain available separately for comparison.
+
+## Reading T64 images
+
+Use `python t64cart.py "Games.t64" --format crt --ram-start 0xC000 --info` to build a relocated cartridge. Check that the selected range is unused at run time. The CLI suggests Games-cart as the output stem for a tape source. T64 input supports type-1 PRG and SEQ records. The cartridge title is written to the CRT header as well as the T64 and MDX catalogue.
 
 ## Reading disks
 

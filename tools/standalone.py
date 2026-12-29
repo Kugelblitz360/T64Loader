@@ -13,3 +13,8 @@ data = "\n".join(f'        "{part}"' for part in textwrap.wrap(packed, 96))
 source = source.replace('(ROOT / "bin/templates.dat").read_bytes()', "base64.b64decode(\n"+data+"\n    )")
 (root / "build").mkdir(exist_ok=True)
 (root / "build/t64cart.py").write_text(source, encoding="utf-8", newline="\n")
+# A .pyw also runs without an open console on Windows.
+gui = (root / "tools/gui.pyw").read_text(encoding="utf-8")
+gui = gui.replace("import t64cart as tc", "tc = sys.modules[__name__]")
+combined = source[:source.rindex('if __name__')] + "\n" + gui
+(root / "build/T64Loader.pyw").write_text(combined, encoding="utf-8", newline="\n")

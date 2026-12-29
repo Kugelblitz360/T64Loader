@@ -14,9 +14,10 @@ for (const family of families) {
   const mdx = family === 'mdx'
   const source = read(mdx ? 'src/channels.asm' : 'src/T64Loader_V6.asm','utf8')
   for (let mask=0; mask<32; mask++) {
-    async function build(bank, count=10) {
+    async function build(bank, count=10, address=0x33c) {
       const defs = Object.fromEntries(flags.map((k,i)=>[k,(mask>>i)&1]))
       defs.COMPILEFORBANK = bank
+      defs.RAMSTART = address
       let code = source
       const args = []
       if (mdx) {
@@ -35,7 +36,7 @@ for (const family of families) {
       await assemble([...args,'-f','plain','-o','template.bin','-l','template.sym','template.asm'])
       const bin = read('build/template.bin')
       const sy = Object.fromEntries([...read('build/template.sym','utf8').matchAll(/^\s*(\w+)\s*=\s*\$([a-f0-9]+)/gmi)].map(m=>[m[1],parseInt(m[2],16)]))
-      const ram = (mdx ? sy.ramEnd : sy.names+16)-0x33c
+      const ram = (mdx ? sy.ramEnd : sy.names+16)-address
       if (!(ram>0 && ram<=196) || (mdx && ram!==85+4*count)) throw Error('bad footprint')
       const auto = mdx ? [] : [sy.autoCheck-0x8000,sy.image-0x8000+sy.target-sy.RAMSTART+1,sy.launch]
       if(auto.some(n=>!Number.isInteger(n))) throw Error('missing autostart label')
@@ -67,7 +68,32 @@ for (const family of families) {
         for(const i of offsets) patched[i]=11
         if(!patched.equals((await build(11)).bin)) throw Error(key+' bank patch')
       }
-      archive[key+'-'+bank] = [bin.toString('base64'),ram,offsets,slots,auto]
+      // A pure page change identifies high bytes, including V6 split immediates.
+      const page = (await build(bank,10,0xc03c)).bin
+      const words = [], dispatch = []
+      for (let i=0;i<bin.length;i++) if (bin[i]!==page[i]) {
+        if(bin[i]!==3 || page[i]!==0xc0) throw Error('unexpected high byte')
+        words.push([!mdx && bin[i-1]===0xa9 && bin[i-6]===0xa9 ? i-5 : i-1, i])
+      }
+      if (mdx) {
+        const shifted = (await build(bank,10,0xc03d)).bin
+        for(let i=0;i<bin.length;i++) if(shifted[i]===page[i]-1) dispatch.push(i)
+        if(dispatch.length!==2) throw Error('handler dispatch')
+      }
+      for(const address of (check ? [0xc000,0x68dd,0x1f81] : [0xc0d0])) {
+        const bytes=Buffer.from(bin)
+        const n=mdx?3:10
+        for(const [i,d] of slots) bytes[i] += (n-10)*d
+        for(const [lo,hi] of words) {
+          const value=bytes[lo]+address-0x3c
+          bytes[lo]=value & 255
+          bytes[hi]=value>>8
+        }
+        for(const i of dispatch) bytes.writeUInt16LE(bytes.readUInt16LE(i)+0x3c-(address&255),i)
+        const actual=(await build(bank,n,address)).bin
+        if(!bytes.equals(actual)) throw Error('RAM patch '+key+' at '+address+' '+bytes.findIndex((v,i)=>actual[i]!==v))
+      }
+      archive[key+'-'+bank] = [bin.toString('base64'),ram,offsets,slots,auto,words,dispatch]
     }
   }
   console.log(family,'verified')

@@ -4,6 +4,10 @@ Turn a multi-file T64 tape image into a Magic Desk cartridge for the Commodore 6
 
 **Start with [the 512-byte bank-0 loader](bin/T64Loader_V6_512_Bank00.bin)** for a standalone cartridge that uses the file's own load address. It supports autostart, protects memory below `$0400` and reports the exclusive end address in X/Y and `$AE/$AF`.
 
+## Desktop builder
+
+Open **T64Loader.pyw** from the preview ZIP with Python 3.10+ and Tk. Choose a directory or T64, D64 or D81 image, set the cartridge title and output filename, and review the live tape buffer map before building. The standalone app includes the builder and all templates. See the [desktop guide](docs/desktop.md).
+
 ## Make a cartridge
 
 With Python 3.10+ you can build both files from a directory without cartconv.

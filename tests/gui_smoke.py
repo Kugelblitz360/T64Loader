@@ -1,0 +1,70 @@
+"""Exercise the packaged desktop app without displaying dialogs."""
+import sys
+import types
+from pathlib import Path
+import tempfile
+import tkinter as tk
+
+source=Path(__file__).resolve().parents[1]/"build/T64Loader.pyw"
+app=types.ModuleType("desktop_test")
+sys.modules[app.__name__]=app
+exec(compile(source.read_text(encoding="utf-8"),str(source),"exec"),app.__dict__)
+app.messagebox.showinfo=lambda *a,**kw: None
+root=tk.Tk()
+root.attributes("-alpha",0.0)
+try:
+    gui=app.Builder(root)
+    root.update()
+    print(root.geometry(),gui.map.winfo_width(),gui.map.winfo_height(),gui.map.master.master.winfo_reqheight())
+    with tempfile.TemporaryDirectory() as temp:
+        game=Path(temp)/"Game"
+        game.mkdir()
+        (game/"GAME.prg").write_bytes(b"\x00\x10\x60\xea")
+        gui.select(game)
+        gui.format.set("All three")
+        gui.title.set("GUI DEMO")
+        gui.launch.set("GAME")
+        gui.pc.set("0x1000")
+        root.update_idletasks()
+        assert gui.preview(),gui.status.get()
+        gui.go.invoke()
+        assert len(gui.last)==3, gui.status.get()
+        assert game.with_suffix(".crt").read_bytes()[32:40]==b"GUI DEMO"
+        tape=game.with_suffix(".t64")
+        data=tape.read_bytes()
+        gui.select(tape)
+        gui.kind.set("mdx")
+        gui.change_kind()
+        gui.bank.set("A")
+        gui.limit.set("4")
+        gui.ram.set("$C000")
+        gui.flags["color_ram"].set(True)
+        assert gui.preview(), gui.status.get()
+        assert "101 B RAM" in gui.summary.get()
+        gui.go.invoke()
+        assert (Path(temp)/"Game-cart.crt").exists(),gui.status.get()
+        assert tape.read_bytes()==data
+        gui.output.set(str(game))
+        gui.force.set(True)
+        assert not gui.preview()
+        gui.output.set(str(game)+"-new")
+        gui.ram.set("$1000")
+        assert not gui.preview() and "overlap" in gui.status.get()
+        gui.ram.set("$033C")
+        gui.limit.set("10")
+        assert gui.preview() and "125 B RAM" in gui.summary.get()
+        print(gui.summary.get(),gui.status.get())
+        from test_packer import Packer
+        for ext in ("d64","d81"):
+            sample=Packer()
+            sample.root=Path(temp)/ext
+            disk=sample.disk(ext)
+            gui.select(disk)
+            gui.format.set(next(iter(app.FORMATS)))
+            assert gui.kind.get()=="mdx"
+            assert gui.preview(),gui.status.get()
+            gui.go.invoke()
+            assert disk.with_suffix(".crt").exists()
+            print(ext, "converted through GUI")
+finally:
+    root.destroy()

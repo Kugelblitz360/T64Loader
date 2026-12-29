@@ -140,7 +140,9 @@ restore:
 
 ; Each stub's JSR return low byte selects its corresponding ROM handler.
 ; The high byte is discarded. All stubs must be on the same page.
-vOpen=$033c
+!ifndef RAMSTART { RAMSTART = $033c }
+vOpen=RAMSTART
+!if (<vOpen) > 226 { !error "Stub return addresses must share a page" }
 vClose=vOpen+3
 vInput=vClose+3
 vOutput=vInput+3
@@ -220,7 +222,7 @@ posH = posL+MAX_CHANNELS
 remain = posH+MAX_CHANNELS
 ramEnd = remain+MAX_CHANNELS
 }
-!if ramEnd != $033c+85+4*MAX_CHANNELS { !error "Unexpected resident size" }
+!if ramEnd != RAMSTART+85+4*MAX_CHANNELS { !error "Unexpected resident size" }
 
 !if image+workEnd-gate > $8100 { !error "Mirror overflow" }
 ; The rest of the install image may cross the page boundary.
@@ -328,9 +330,9 @@ handlers:
     !byte 0
     !word load-1
 invoke:
-    lda handlers+1-(vOpen+2-$0300),x
+    lda handlers+1-(<(vOpen+2)),x
     pha
-    lda handlers-(vOpen+2-$0300),x
+    lda handlers-(<(vOpen+2)),x
     pha
     ldx savedX
     lda savedA+1

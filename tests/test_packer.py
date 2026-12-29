@@ -278,6 +278,44 @@ class Packer(unittest.TestCase):
         path.write_bytes(raw)
         return path
 
+    def test_tape_input(self):
+        image=self.root.with_suffix(".t64")
+        files=[tc.File(b"A",0x2000,b"ABC"),tc.File(b"B",0,b"DATA",False)]
+        image.write_bytes(tc.tape(files,b"TEST"))
+        self.assertEqual(tc.collect(image,"channels"),files)
+        with self.assertRaisesRegex(ValueError,"SEQ"):
+            tc.collect(image,"compact")
+        before=image.read_bytes()
+        with self.assertRaisesRegex(ValueError,"protect the input"):
+            tc.build(image,self.root,"channels",force=True)
+        self.assertEqual(image.read_bytes(),before)
+        _,_,crt=tc.build(image,self.root,"channels",format="crt",title="DEMO")
+        self.assertEqual(crt.read_bytes()[32:36],b"DEMO")
+
+    def test_bad_tape(self):
+        image=self.root.with_suffix(".t64")
+        original=tc.tape([tc.File(b"A",0x2000,b"ABC"),tc.File(b"B",0x4000,b"123")],b"TEST")
+        for changed in (original[:20],original[:-1],bytes(len(original)),
+                        original[:64]+bytes([3])+original[65:],
+                        original[:104]+original[72:76]+original[108:]):
+            image.write_bytes(changed)
+            with self.assertRaises(ValueError):
+                tc.collect(image,"channels")
+
+    def test_relocation(self):
+        self.add("GAME.prg",bytes([0,192,1,2]))
+        for profile in tc.DEFAULTS:
+            with self.assertRaisesRegex(ValueError,"overlap"):
+                self.pack(profile,ram_start=0xc000)
+            for address in (0x0200,0x0390,0x8000,0xa000,0xcfff,0xd000):
+                with self.assertRaises(ValueError):
+                    self.pack(profile,ram_start=address)
+            self.pack(profile,ram_start=0xc800,force=True)
+        with self.assertRaisesRegex(ValueError,"stubs"):
+            self.pack("channels",ram_start=0xc1ff)
+        with self.assertRaisesRegex(ValueError,"catalogue"):
+            self.pack("channels",ram_start=0x0801)
+
     def test_disk_import(self):
         for ext in ("d64", "d81"):
             disk = self.disk(ext)

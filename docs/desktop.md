@@ -1,0 +1,27 @@
+# T64Loader desktop builder
+
+Double-click **T64Loader.pyw** on Windows. The single file includes the Python builder and all patchable templates. It needs Python 3.10+ with Tk. No assembler, extra pip packages or network connection are needed. If .pyw has no file association, run `python T64Loader.pyw` from its folder.
+
+## Make a cartridge
+
+1. Choose **Folder** for PRG, SEQ and REL files, or **Image** for a T64, D64 or D81. The scan is nonrecursive. The image picker reads one image per conversion.
+2. Set **Cartridge title** and **Output file** separately. The title appears in the CRT header, T64 export and MDX catalogue. The output path supplies the filename stem. The GUI adds the selected extensions. It defaults to a bootable CRT. Choose **All three** for CRT, BIN and T64. A BIN is a segment for use in a compilation.
+3. Choose **Loader only · V6** for PRGs or **Loader + channels** for OPEN, CHRIN, SEQ or read-only REL. Select a profile to apply its defaults. The five checkboxes override those defaults individually. **Reset options** restores them. Keep ten channel slots unless you know the program's peak simultaneous open file count, including the command channel.
+4. Select a starting bank and ROM size, or leave 0 and Auto. Start banks accept decimal, 0x0A, $0A or A. Choose an autostart PRG if desired. Automatic uses an existing !HHHH entry or starts BASIC. Custom entry addresses in the GUI are hexadecimal. A blank entry field uses the PRG load address. Choose an executable machine-code entry.
+5. Check the tape buffer diagram, generated prefix size and bank range. Click **Build cartridge** or press Ctrl+Enter. The GUI rereads the source at build time. Existing outputs require **Overwrite** and confirmation. A source tape cannot be replaced by an export.
+
+## RAM address
+
+The suggested address is **$033C**. Use **Use tape buffer** to restore it. The bar spans the entire 196-byte cassette buffer from $033C through $03FF. Each tick represents a 16-byte interval. Colours correspond to the address ranges below it. An MDX loader with ten slots uses 125 bytes and leaves 71 free. Relocation changes the resident addresses and leaves the tape buffer free after installation. The bank-zero bootstrap of a nonzero-bank CRT still uses eight bytes at $033C temporarily during startup.
+
+The GUI accepts hexadecimal with or without a $ or 0x prefix. The complete loader must fit in $033C–$03FF, $0800–$7FFF or $C000–$CFFF. MDX stub return addresses must share a page, so start at a low byte of $00–$E2. Try $C000 only when the program leaves that range unused. The builder checks known PRG destinations and the enabled MDX catalogue. It cannot predict BASIC growth, decompression, dynamic memory use or run-time SA 0 relocation. Reserve the entire displayed region. Do not call the hooks from interrupts.
+
+## Image compatibility
+
+The importer follows [VICE's T64 file format, section 17.2](https://vice-emu.sourceforge.io/vice_17.html). It accepts normal type-1 PRG and SEQ entries, skips empty slots and checks directory boundaries and payload offsets. Snapshots and raw tape blocks are unsupported. The importer can recover the legacy $C3C6 end marker when the recorded length exceeds the available bytes. A T64 export cannot preserve REL record lengths. Retain the original disk or folder for REL.
+
+See the [builder guide](packer.md) for all switches, input limits and bank placement.
+
+## Development
+
+Run `python tools/gui.pyw` from the repository. Run `python tools/standalone.py` to produce both `build/T64Loader.pyw` and `build/t64cart.py`. The desktop version and CLI share the same preparation, relocation, validation and output logic. Run `python tests/gui_smoke.py` on a desktop with Tk to exercise all four input types using temporary files.

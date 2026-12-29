@@ -36,6 +36,10 @@ The additional 48 boots used both machines and both video standards. At banks 8,
 
 There was no physical hardware or game compatibility test. The benchmark does not assess picture disruption, NMI timing, drive-specific fastloaders or physical cartridge ROM timing.
 
+## Desktop builder verification
+
+Twenty further VICE boots covered x64sc and x128 in C64 mode, PAL and NTSC. Four profiles imported a T64, booted at bank A with the loader relocated to $C8D0 and transferred 32 KiB. The monitor checked every payload byte and the LOAD vector. A three-slot accelerated MDX build at $C0DF also passed stream, REL and error checks. ACME comparison builds cover all template families with low-byte changes and page carries. The hidden Tk test drives the bundled GUI through directory, T64, D64 and D81 conversion, checking the title, channel count, overlap handling and source protection.
+
 ## Reproduce
 
 Install Python 3.10+, Node 22+, ACME and VICE with x64sc, x128, c1541 and the standard machine and drive ROMs. Run from the repository root with the VICE bin directory as the argument.
@@ -45,6 +49,8 @@ node tools/build.mjs --check
 node tools/channels.mjs --check
 node tools/templates.mjs --check
 node tests/vice/assemble.mjs
+python tests/vice/relocate.py /path/to/vice/bin
+python tests/vice/relocate.py /path/to/vice/bin --ntsc
 python tests/vice/options.py /path/to/vice/bin
 python tests/vice/options.py /path/to/vice/bin --ntsc
 python tests/vice/run.py /path/to/vice/bin

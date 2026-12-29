@@ -115,6 +115,41 @@ def folder_entries(folder):
         yield path.name, name, path.read_bytes(), ext == ".prg", record
 
 
+def tape_entries(path):
+    """VICE section 17.2, normal type-1 PRG and SEQ records."""
+    raw = path.read_bytes()
+    if len(raw) < HEADER.size:
+        raise ValueError("truncated T64 header")
+    sig, version, count, used, _ = HEADER.unpack_from(raw)
+    if not sig.upper().startswith((b"C64 TAPE", b"C64S TAPE", b"C64S IMAGE")):
+        raise ValueError("invalid T64 signature")
+    floor = HEADER.size + count * ENTRY.size
+    if version not in (0x100,0x101,0x200) or used > count or floor > len(raw):
+        raise ValueError("invalid T64 version or directory size")
+    records = []
+    for i in range(count):
+        kind, cbm, start, end, offset, name = ENTRY.unpack_from(raw, HEADER.size+i*ENTRY.size)
+        if not kind:
+            continue
+        if kind != 1 or cbm not in (1, 2, 0x81, 0x82):
+            raise ValueError(f"T64 slot {i+1} requires a normal PRG or SEQ")
+        try:
+            label = name.rstrip(b" \xa0\x00").decode("ascii")
+        except UnicodeDecodeError as error:
+            raise ValueError(f"T64 slot {i+1} has an unsupported filename") from error
+        records.append((offset, start, end, label, (cbm & 7) == 2))
+    records.sort()
+    for i, (offset, start, end, label, prg) in enumerate(records):
+        boundary = records[i+1][0] if i+1 < len(records) else len(raw)
+        length = (end or 65536) - start
+        if end == 0xc3c6 and length > boundary-offset:
+            length = boundary-offset
+        if offset < floor or boundary > len(raw) or length <= 0 or offset+length > boundary:
+            raise ValueError(f"{label}: invalid or overlapping T64 data")
+        data = raw[offset:offset+length]
+        yield label, label, (struct.pack("<H", start)+data if prg else data), prg, 0
+
+
 def collect(folder, profile):
     files = []
     seen = set()
@@ -122,8 +157,10 @@ def collect(folder, profile):
         entries = folder_entries(folder)
     elif folder.is_file() and folder.suffix.lower() in (".d64", ".d81"):
         entries = disk_entries(folder)
+    elif folder.is_file() and folder.suffix.lower() == ".t64":
+        entries = tape_entries(folder)
     else:
-        raise ValueError("expected a directory, D64 or D81 image")
+        raise ValueError("expected a directory, T64, D64 or D81 image")
     for label, name, data, prg, record in entries:
         if len(files) >= 254:
             raise ValueError("the channel directory holds at most 254 files")
@@ -251,7 +288,7 @@ def launcher(bank):
     return header + copy + switch
 
 
-def cartridge(prefix, image, start_bank=0, size=None):
+def cartridge(prefix, image, start_bank=0, size=None, title=b"Magic Desk"):
     segment = rom_segment(prefix, image)
     end = start_bank*BANK + len(segment)
     capacity = size or max(65536, 1 << (end-1).bit_length())
@@ -266,7 +303,7 @@ def cartridge(prefix, image, start_bank=0, size=None):
         for base in range(end, capacity, BANK):
             data[base:base+256] = prefix[:256]
     out = bytearray(struct.pack(">16sIHHBB6x32s", b"C64 CARTRIDGE   ", 64,
-                                0x100, 19, 0, 1, b"Magic Desk"))
+                                0x100, 19, 0, 1, title))
     for offset in range(0, capacity, BANK):
         out.extend(struct.pack(">4sIHHHH", b"CHIP", 16+BANK, 0, offset//BANK, 0x8000, BANK))
         out.extend(data[offset:offset+BANK])
@@ -297,7 +334,16 @@ def templates():
     return json.loads(zlib.decompress(packed))
 
 
-def configure(profile, max_channels=None, start_bank=0, pc=None, **options):
+def validate_ram(start, length, mdx):
+    end = start + length
+    if not (0x033c <= start and end <= 0x0400 or 0x0800 <= start and end <= 0x8000
+            or 0xc000 <= start and end <= 0xd000):
+        raise ValueError("Fit the loader in $033C–$03FF, $0800–$7FFF or $C000–$CFFF.")
+    if mdx and (start & 255) > 226:
+        raise ValueError("MDX entry stubs cross a page. Use a start ending in $00–$E2.")
+
+
+def configure(profile, max_channels=None, start_bank=0, pc=None, ram_start=0x033c, **options):
     if profile not in DEFAULTS or not 0 <= start_bank <= 127:
         raise ValueError("unknown profile or start bank outside 0..127")
     mdx = profile in CHANNELS
@@ -310,7 +356,7 @@ def configure(profile, max_channels=None, start_bank=0, pc=None, **options):
             mask = mask | bit if value else mask & ~bit
     family = "mdx" if mdx else ("standard" if profile == "fast" else profile)
     key = f"{family}-{mask}-{int(bool(start_bank))}"
-    raw, ram, banks, slots, auto = templates()[key]
+    raw, ram, banks, slots, auto, words, dispatch = templates()[key]
     prefix = bytearray(base64.b64decode(raw))
     for pos in banks:
         if prefix[pos] != 1:
@@ -321,9 +367,17 @@ def configure(profile, max_channels=None, start_bank=0, pc=None, **options):
         for pos, stride in slots:
             prefix[pos] += stride * delta
         ram += 4 * delta
-    elif pc is not None:
+    validate_ram(ram_start, ram, mdx)
+    for lo, hi in words:
+        value = (prefix[lo] | prefix[hi]<<8) + ram_start - 0x033c
+        prefix[lo], prefix[hi] = value & 255, value >> 8
+    for pos in dispatch:
+        value = struct.unpack_from("<H", prefix, pos)[0] + 0x3c - (ram_start & 255)
+        struct.pack_into("<H", prefix, pos, value)
+    if not mdx and pc is not None:
         # Bypass !HHHH parsing. Keep the original PRG name in the archive.
         check, target, launch = auto
+        launch += ram_start - 0x033c
         jump = bytes.fromhex("a0 00 84 b7 a9 01 85 b9 4c") + struct.pack("<H", launch)
         if prefix[check] != 0xad or prefix[target-1:target+2] != b"\x4c\xff\xff":
             raise ValueError("autostart template mismatch")
@@ -378,16 +432,18 @@ def choose_start(files, spec):
     return pc
 
 
-def build(folder, base, profile="compact", title="T64LOADER", force=False, max_channels=None,
-          *, start_bank=0, format="both", size=None, autostart=None, info=False, **options):
-    files = collect(folder, profile)
+def prepare(folder, base, profile="compact", title="T64LOADER", force=False, max_channels=None,
+          *, start_bank=0, format="both", size=None, autostart=None, info=False, ram_start=0x033c, cached=None, **options):
+    files = collect(folder, profile) if cached is None else list(cached)
+    if profile not in CHANNELS and any(not f.prg for f in files):
+        raise ValueError("Choose Loader + channels for SEQ or REL files.")
     pc = choose_start(files, autostart)
-    loader, ram, mask = configure(profile, max_channels, start_bank, pc, **options)
+    loader, ram, mask = configure(profile, max_channels, start_bank, pc, ram_start, **options)
     mdx = profile in CHANNELS
     slots = (min(254, (BANK-len(loader))//24-1) if mdx else (BANK-len(loader)-64)//32)
     if len(files) > slots and format != "t64":
         raise ValueError(f"{profile}: directory has {len(files)} entries, maximum {slots}")
-    if len(files) > 63:
+    if len(files) > 63 and cached is None and sys.stderr is not None:
         print("Warning: more than 63 entries exceeds legacy C64S limits.", file=sys.stderr)
     label = encoded(title, 24)
     image = tape(files, label)
@@ -395,6 +451,13 @@ def build(folder, base, profile="compact", title="T64LOADER", force=False, max_c
     if format in ("both", "all", "t64"):
         outputs["t64"] = image
     if format != "t64":
+        if ram_start != 0x033c:
+            ranges = [(f.name.decode(), f.start, len(f.data)) for f in files if f.prg]
+            if mdx and mask & 16:
+                ranges.append(("BASIC catalogue", 0x0801, len(catalogue(files,label))))
+            for name, address, length in ranges:
+                if address < ram_start+ram and ram_start < address+length:
+                    raise ValueError(f"{name} at ${address:04X}–${address+length-1:04X} overlaps resident RAM.")
         body = aligned_image(loader, files, label, start_bank, pc) if mdx else image
         segment = rom_segment(loader, body)
         end = start_bank*BANK + len(segment)
@@ -404,11 +467,11 @@ def build(folder, base, profile="compact", title="T64LOADER", force=False, max_c
         if format in ("bin", "all"):
             outputs["bin"] = segment
         if format in ("crt", "both", "all"):
-            outputs["crt"] = cartridge(loader, body, start_bank, total)
+            outputs["crt"] = cartridge(loader, body, start_bank, total, label)
         if info:
             flags = ", ".join(name.replace("_", "-") for i, name in enumerate(FEATURES) if mask & (1<<i))
             print(f"{profile} | {flags or 'no optional features'} | {len(files)}/{slots} files")
-            print(f"Prefix {len(loader)} B | RAM {ram} B ($033C-${0x33b+ram:04X})")
+            print(f"Prefix {len(loader)} B | RAM {ram} B (${ram_start:04X}-${ram_start+ram-1:04X})")
             if mdx:
                 print(f"{max_channels or 10} channels | one mirrored page per bank")
             print(f"ROM {len(loader)+len(body)} B used | BIN {len(segment)} B | capacity {total//1024} KiB")
@@ -421,8 +484,15 @@ def build(folder, base, profile="compact", title="T64LOADER", force=False, max_c
         raise ValueError("invalid output format")
     paths = {ext: Path(str(base)+"."+ext) for ext in outputs}
     for path in paths.values():
+        if path.resolve() == folder.resolve():
+            raise ValueError("Choose a different output filename to protect the input.")
         if path.is_symlink() or (path.exists() and (not force or not path.is_file())):
             raise ValueError(f"refusing to overwrite {path} (use --force for regular files)")
+    return files, paths, outputs, len(loader), ram, slots, (0 if format == "t64" else len(segment))
+
+
+def build(folder, base, profile="compact", title="T64LOADER", force=False, max_channels=None, **kwargs):
+    files, paths, outputs, *_ = prepare(folder, base, profile, title, force, max_channels, **kwargs)
     base.parent.mkdir(parents=True, exist_ok=True)
     for ext, path in paths.items():
         write(path, outputs[ext], force)
@@ -433,10 +503,11 @@ def build(folder, base, profile="compact", title="T64LOADER", force=False, max_c
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("input", type=Path, help="directory, .d64 or .d81")
+    parser.add_argument("input", type=Path, help="directory, .t64, .d64 or .d81")
     parser.add_argument("-o", "--output", type=Path, help="output stem without extension")
     parser.add_argument("--profile", choices=DEFAULTS, help="default: channels for disks, compact for folders")
     parser.add_argument("--max-channels", type=int, choices=range(1, 11), help="MDX file-table limit (default 10)")
+    parser.add_argument("--ram-start", type=number, default=0x033c, help="resident address, e.g. 0xC000 (default 0x033C)")
     parser.add_argument("--start-bank", type=number, default=0, help="0..127, decimal, 0x0A, $0A or A")
     parser.add_argument("--format", choices=("both", "crt", "bin", "t64", "all"), default="both",
                         help="both = T64 and CRT (default), BIN = bank-aligned segment")
@@ -451,7 +522,10 @@ def main():
     parser.add_argument("--force", action="store_true", help="replace existing outputs")
     args = vars(parser.parse_args())
     folder = args.pop("input").resolve()
-    base = args.pop("output") or (folder.with_suffix("") if folder.is_file() else folder)
+    suggested = folder.with_suffix("") if folder.is_file() else folder
+    if folder.is_file() and folder.suffix.lower() == ".t64":
+        suggested = folder.with_name(folder.stem + "-cart")
+    base = args.pop("output") or suggested
     profile = args.pop("profile") or ("channels" if folder.is_file() else "compact")
     try:
         files, t64, crt = build(folder, base, profile, **args)
