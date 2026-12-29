@@ -10,7 +10,7 @@ Run the standalone executable directly. It includes the builder and all loader t
 
 ## Windows cartridge builder
 
-Choose **Loader only · V6** for KERNAL LOAD or **Loader + channels** for experimental MDX support. The memory map shows how much of the tape buffer remains available as you change the settings.
+Choose **Loader only · V6** for KERNAL LOAD or **Loader + channels** for experimental MDX support. See [how V7 trades ROM for RAM](#how-v7-channels-trade-cartridge-rom-for-c64-ram) when choosing a cartridge size. The memory map shows how much of the tape buffer remains available as you change the settings.
 
 ![T64Loader on Windows showing seven SYS addresses, ten channels and 71 bytes free in the tape buffer](docs/images/windows-builder.png)
 
@@ -40,7 +40,7 @@ python tools/t64cart.py "Database.d64" --profile channels
 python tools/t64cart.py "Database.d81" --profile channels-fast
 ```
 
-Each command writes a T64 export and a CRT beside its input. Use `--format all --start-bank 0x0A --info` for a raw bank-A segment as well as a bootable CRT with a bank-zero launcher. The standalone `t64cart.py` at the root of the V7 full ZIP includes all templates. Read [the packer guide](docs/packer.md) for filename validation and profiles. The separate [experimental channels build](docs/channels.md) adds device-8 streams, a linked directory and read-only REL positioning. Both default channel builds use a 2 KiB ROM prefix, one shared ROM page per bank and 125 bytes in the cassette buffer with all ten slots. Optionally select `--max-channels 1` through `--max-channels 10` to reserve 85 fixed bytes plus four per slot. Choose `channels-fast` for accelerated C128 LOAD.
+Each command writes a T64 export and a CRT beside its input. Use `--format all --start-bank 0x0A --info` for a raw bank-A segment as well as a bootable CRT with a bank-zero launcher. The standalone `t64cart.py` at the root of the V7 full ZIP includes all templates. Read [the packer guide](docs/packer.md) for filename validation and profiles. The separate [experimental channels build](docs/channels.md) adds device-8 streams, a linked directory and read-only REL positioning. Choose `channels-fast` for accelerated C128 LOAD.
 
 ### Starting with an existing T64
 
@@ -61,6 +61,32 @@ cartconv -i game.bin -o game.crt -t md -p
 ```
 
 Attach `game.crt` as a cartridge. To launch machine code on boot, name the first entry with an exclamation mark followed by a four-digit uppercase hexadecimal entry address. For example, `!1000` jumps to `$1000` after loading. Otherwise the cartridge starts BASIC. Try `LOAD "*",8,1` for the first active entry or `LOAD "LEVEL2",8,1` for a named file. Names match by prefix.
+
+## How V7 channels trade cartridge ROM for C64 RAM
+
+**Loader + channels** keeps most of the device 8 handlers in cartridge ROM. With all ten channels enabled, the resident code and channel state use **125 of the 196 bytes in the cassette buffer**, leaving 71 bytes free. This applies to both `channels` and `channels-fast`.
+
+### How bank switching saves RAM
+
+Magic Desk switches the entire 8 KiB window at `$8000–$9FFF` at once. Normally, a routine that switches banks risks replacing its own next instruction. V7 repeats the same 256 bytes of code at `$8000–$80FF` in every MDX bank. A transfer routine running there can switch banks and continue at the same address. This keeps the transfer code in ROM and avoids a trip back to the starting bank for each byte.
+
+The starting bank holds the full loader and directory. The repeated page is already part of the loader prefix there. Each additional bank devotes **256 bytes (3.125%)** to that code, leaving **7,936 bytes** for data. On a 64 KiB cartridge starting at bank 0, the seven extra copies cost 1,792 bytes. The builder also aligns each file to a 256-byte boundary, which can add up to 255 bytes of padding per file.
+
+### Choosing the channel count
+
+The KERNAL entry and exit code needs 71 bytes and shared state needs 14. Each channel adds four bytes for the directory index, file position and REL record state. At the default address of `$033C`, the allocation is **85 + 4 × channel slots**.
+
+| Channel slots | Resident RAM | Cassette buffer free |
+| ---: | ---: | ---: |
+| 10 (default) | 125 bytes | 71 bytes |
+| 4 | 101 bytes | 95 bytes |
+| 1 | 89 bytes | 107 bytes |
+
+Keep ten slots unless you know how many files the program opens at once, including the command channel. Set **Channel slots** in the GUI or use `--max-channels 4` on the command line. Fewer slots save RAM only. The mirrored pages stay the same size.
+
+**Example:** With the default `channels` profile, cartridge title `TEST` and one 60 KiB SEQ file named `A`, the builder uses 65,868 bytes before final padding. That exceeds 64 KiB by 332 bytes, so automatic sizing selects 128 KiB of ROM. Use `--info` to check the layout before choosing a cartridge. If your program only uses KERNAL LOAD, the [V6 loader](#v6-loader) avoids the per-bank copies.
+
+See the [channel implementation notes](docs/channels.md) for the MDX directory format and bank layout.
 
 ## Choose a loader
 
