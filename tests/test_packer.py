@@ -93,7 +93,7 @@ class Packer(unittest.TestCase):
         self.assertEqual(t.read_bytes()[64:66], b"\x01\x81")
         self.assertEqual(t.read_bytes()[96:], b"12345678")
         rom = c.read_bytes()[80:80+8192]
-        self.assertEqual(rom[2040:2048], b"MDX1PAGE")
+        self.assertEqual(rom[2040:2048], b"MDX2MIR1")
         self.assertEqual(rom[2048+24+17], 4)
         self.assertNotIn(b"C64S tape image file", rom)
         self.assertIn(b'"DB"', c.read_bytes())
@@ -140,7 +140,26 @@ class Packer(unittest.TestCase):
                                  (254 if f.prg else 0, f.record, f.start, len(f.data)))
                 self.assertTrue(128 <= page < 160)
                 location = 8192*bank + (page-128)*256
-                self.assertEqual(rom[location:location+size], f.data)
+                self.assertGreaterEqual(page, 129)
+                actual = b"".join(rom[pos:pos+256] for pos in range(location, len(rom), 256)
+                                  if pos % 8192)
+                self.assertEqual(actual[:size], f.data)
+            for pos in range(8192,len(rom),8192):
+                self.assertEqual(rom[pos:pos+256], rom[:256])
+
+    def test_mirror_capacity(self):
+        loader = tc.read_loader("channels")
+        for pages, banks in ((239, 8), (240, 16)):
+            files = [tc.File(b"A", 0, bytes(pages*256), False)]
+            body = tc.aligned_image(loader, files, b"TEST")
+            self.assertEqual(len(tc.cartridge(loader, body)), 64 + banks*8208)
+        files = [tc.File(str(i).encode(), 0, bytes(240*256), False) for i in range(16)]
+        def packed(pages):
+            last = tc.File(b"A", 0, bytes(pages*256), False)
+            return tc.aligned_image(loader, files + [last], b"TEST")
+        self.assertEqual(len(loader) + len(packed(117)), tc.LIMIT - 4)
+        with self.assertRaisesRegex(ValueError, "1 MiB"):
+            packed(118)
 
     def disk(self, ext):
         # Linked directory, a PRG and a REL payload spanning two nonadjacent sectors.

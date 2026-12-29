@@ -76,7 +76,7 @@ def test():
         t64cart.build(timing, Path(profile), profile)
     channels = fixture("channels")
     (channels / "ABC.seq").write_bytes(bytes(range(256)) * 40)
-    (channels / "DATA.8.rel").write_bytes(b"12345678" * 256 + b"RELTEST!")
+    (channels / "DATA.8.rel").write_bytes(b"12345678" * 7936 + b"RELTEST!")
     (channels / "CODE.prg").write_bytes(b"\0\x40CODE")
 
     resident = Path("resident")
@@ -138,7 +138,7 @@ def test():
         assert (1.75 < ratio < 2.1) if machine == "x128" else (0.99 < ratio < 1.01)
         print(machine, 'extended ratio', round(ratio, 5))
         for profile in t64cart.CHANNELS:
-            log = monitor(machine, profile, 0x03a1, "m d030 d030")
+            log = monitor(machine, profile, 0x800c, "m d030 d030")
             observed = re.search(rb"(?i)d030\s+([0-9a-f]{2})", log).group(1).lower()
             expected = b"ff" if machine == "x64sc" else (b"fc" if profile == "channels" else b"fd")
             assert observed == expected, (observed, expected)
@@ -159,14 +159,14 @@ def test():
             print(machine, "channel, BASIC and directory checks passed")
             monitor(machine, "resident-" + profile, 0xc7f0,
                     f'bsave "{machine}-{profile}.reclaimed" 0 c000 c7ff\n'
-                    f'bsave "{machine}-{profile}.guard" 0 03fc 03ff\n'
+                    f'bsave "{machine}-{profile}.guard" 0 03d9 03ff\n'
                     f'bsave "{machine}-{profile}.part" 0 4011 a010\n'
                     f'bsave "{machine}-{profile}.handles" 0 3000 3008')
             handles = Path(machine + "-" + profile + ".handles").read_bytes()
             print(machine, "ten-channel result", handles.hex())
             assert handles == bytes.fromhex("0a0a0b0511a006005a")
             assert Path(machine + "-" + profile + ".reclaimed").read_bytes() == program_image
-            assert Path(machine + "-" + profile + ".guard").read_bytes() == b"\xa5" * 4
+            assert Path(machine + "-" + profile + ".guard").read_bytes() == b"\xa5" * 39
             actual = Path(machine + "-" + profile + ".part").read_bytes()
             assert len(actual) == len(part)
             if actual != part:

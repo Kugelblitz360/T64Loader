@@ -19,6 +19,86 @@ sourcePage=23
     !word cold,install
     !byte $c3,$c2,$cd,$38,$30
 
+; Every bank starts with this page. Never fetch bank-specific instructions
+; until the bank-zero selection is complete and I/O is visible again.
+copy:
+    lda bank
+selectBank:
+    sta $de00
+    lda #$33
+    sta $01
+nextPage:
+    cpx #0
+    beq partial
+block:
+!for i,1,4 {
+    lda (ptr),y
+    sta ($ac),y
+    iny
+}
+    bne block
+    dex
+    bne advance
+    lda sizeL
+    beq copied
+advance:
+    inc $ad
+    inc ptr+1
+    lda ptr+1
+    cmp #$a0
+    bne nextPage
+    lda #$81
+    sta ptr+1
+    lda #$37
+    sta $01
+    inc bank
+    lda bank
+    bpl selectBank
+    bcs home ; CMP #$a0 set carry
+partial:
+    lda (ptr),y
+    sta ($ac),y
+    iny
+    cpy sizeL
+    bne partial
+copied:
+    clc
+home:
+    lda #$37
+    sta $01
+    lda #0
+    sta $de00
+    rts
+
+fetchData:
+    ldy #0
+    pla
+    sta $de00
+    lda (ptr),y
+    clc
+    rts
+enter:
+    lda ptr
+    sta oldL
+    lda ptr+1
+    sta oldH
+    jsr invoke
+finish:
+    sta savedA+1
+    lda #$18
+    bcc +
+    lda #$38
++   sta action
+    lda #$60
+    sta action+1
+restore:
+    lda oldL
+    sta ptr
+    lda oldH
+    sta ptr+1
+    jmp leave
+
+!if * > $8100 { !error "Mirror overflow" }
 cold:
     sei
     cld
@@ -114,7 +194,7 @@ gate:
     sta $01
     lda #0
     sta $de00
-    jmp dispatch
+    jmp enter
 leave:
     lda #$80
     sta $de00
@@ -139,29 +219,6 @@ getName:
     lda ($bb),y
     stx $de00                  ; X=0
     rts
-; Read one stream byte or copy to the next page boundary, then restore ROM 0.
-getByte:
-    sta $de00
-fetch:
-    lda $8000,y
-    stx $de00
-    rts
-copy:
-    sta $de00
-    lda #$33
-    sta $01
-block:
-    lda $8000,y
-destination:
-    sta $0400,y
-    iny
-    dex
-    bne block
-    lda #$37
-    sta $01
-    stx $de00
-    rts
-
 codeEnd:
 ; Four bytes per KERNAL file-table index. No extra allocation for channel 15.
 slot       = codeEnd+0
@@ -172,7 +229,7 @@ inIndex    = codeEnd+40
 cmdLen     = codeEnd+41
 cmd        = codeEnd+42
 statusPos  = codeEnd+48
-statusID   = codeEnd+49
+curPage    = codeEnd+49
 ; Transient working bytes. Nothing is reserved in the application's RAM.
 oldL       = codeEnd+50
 oldH       = codeEnd+51
@@ -186,7 +243,7 @@ offset     = codeEnd+58
 nameLen    = codeEnd+59
 first      = codeEnd+60
 oldClock   = first           ; name parsing is over before bulk copying starts
-; Selected stream only. fetch+2 is the current high byte of its address.
+; Selected stream only. curPage is the current high byte of its address.
 curBank    = codeEnd+61
 curLow     = codeEnd+62
 leftL      = codeEnd+63
@@ -194,7 +251,7 @@ leftH      = codeEnd+64
 header     = codeEnd+65
 ramEnd = codeEnd+66
 }
-!if ramEnd > $0400 { !error "Cassette buffer overflow" }
+!if ramEnd > $03d9 { !error "Resident area exceeds 157 bytes" }
 
 ; X is an offset in steps of three, so the handler table has a pad byte.
 handlers:
@@ -217,20 +274,6 @@ handlers:
     !word chAll-1
     !byte 0
     !word load-1
-dispatch:
-    lda ptr
-    sta oldL
-    lda ptr+1
-    sta oldH
-    jsr invoke
-    sta savedA+1
-    lda #$18
-    bcc +
-    lda #$38
-+   sta action
-    lda #$60
-    sta action+1
-    jmp restore
 invoke:
     lda handlers+1-(vOpen+2-$0300),x
     pha
@@ -248,12 +291,7 @@ foreign:
 tail:
     lda #$4c
     sta action
-restore:
-    lda oldL
-    sta ptr
-    lda oldH
-    sta ptr+1
-    jmp leave
+    jmp restore
 
 ; Latched input index is valid only when $99=8. Output 8 always means SA 15.
 chOpen:
@@ -562,13 +600,11 @@ scan:
     jsr getName
     cmp #$24
     bne +
-    lda #0
-    sta offset
+    stx offset
     jmp point
 +   cmp #$2a
     bne normalScan
-    lda #0
-    sta nameLen
+    stx nameLen
 normalScan:
     lda #1
     sta offset
@@ -585,8 +621,7 @@ scanEntry:
 checkName:
     lda nameLen
     beq matched
-    lda #0
-    sta tempL
+    stx tempL
 compare:
     lda tempL
     cmp nameLen
@@ -659,86 +694,63 @@ load:
     sta $93
     jsr loadName
     bcs loadFail
-    ; PC has validated start/length and resolved the physical bank and page.
+    ; Borrow KERNAL's $ac/$ad for the destination during LOAD only.
+    lda $ac
+    pha
+    lda $ad
+    pha
     ldy #startAddr
     lda (ptr),y
-    sta destination+1
+    sta $ac
     iny
     lda (ptr),y
     cmp #4
-    bcc loadFail
-    sta destination+2
+    bcc unwindFail
+    sta $ad
     iny
     lda (ptr),y
     sta sizeL
     clc
-    adc destination+1
+    adc $ac
     sta oldL
     sta savedX+1
     iny
     lda (ptr),y
-    sta sizeH
-    adc destination+2
+    tax
+    adc $ad
     sta oldH
     sta savedY+1
     iny
     lda (ptr),y
-    bmi loadFail
+    bmi unwindFail
     sta bank
     iny
     lda (ptr),y
-    sta block+2
-pages:
+    sta ptr+1
+    ldy #0
+    sty ptr
 !if C128_FAST {
     lda $d030
     sta oldClock
     ora #1
     sta $d030
 }
-    ldy #0
-    ; loadName left X zero, so both indices wrap after 256 bytes.
-pageLoop:
-    lda sizeH
-    beq partial
-    lda bank
     jsr copy
-    dec sizeH
-    lda sizeH
-    ora sizeL
-    beq complete
-    inc destination+2
-    inc block+2
-    lda block+2
-    cmp #$a0
-    bne pageLoop
-    lda #$80
-    sta block+2
-    inc bank
-!if C128_FAST {
-    bmi clockFail
-} else {
-    bmi loadFail
-}
-    bpl pageLoop
-partial:
-    ldx sizeL
-    lda bank
-    jsr copy
-complete:
 !if C128_FAST {
     lda oldClock
     sta $d030
 }
+    bcc unwind
+unwindFail:
+    sec
+unwind:
+    pla
+    sta $ad
+    pla
+    sta $ac
+    bcs loadFail
     lda #0
-    clc
     rts
-
-!if C128_FAST {
-clockFail:
-    lda oldClock
-    sta $d030
-    jmp loadFail
-}
 
 ; Translate once per CHKIN or active-channel seek. Only the selected
 ; stream has a cached bank and byte count. All ten positions stay independent.
@@ -775,28 +787,33 @@ countBytes:
     sta leftL
     lda #0
     sta leftH
-+   ; One bank is 32 pages. Add the cursor's page to the relative page.
++   ; Divide the logical page by 31, folding a carry as 8 banks + 8 pages.
     lda tempL
     sta curLow
-    ldy #sourcePage
+    ldy #sourceBank
     lda (ptr),y
-    and #31
+    sta curBank
+    iny
+    lda (ptr),y
+    sec
+    sbc #$81
     clc
     adc tempH
-    pha
-    ror
-    lsr
-    lsr
-    lsr
-    lsr
-    dey
-    clc
-    adc (ptr),y
+    bcc reduce
+    adc #7
+    tay
+    lda curBank
+    adc #8
     sta curBank
-    pla
-    and #31
-    ora #$80
-    sta fetch+2
+    tya
+reduce:
+    cmp #31
+    bcc +
+    sbc #31
+    inc curBank
+    bne reduce
++   adc #$81
+    sta curPage
     rts
 
 chGet:
@@ -820,12 +837,13 @@ fromCart:
     lda sat,x
     cmp #$6f
     bne readData
-    lda statusID
-    clc
-    adc statusPos
-    tay
+    ldy statusPos
     lda messages,y
-    inc statusPos
+    bne +
+    ldy #suffixText-messages
+    lda messages,y
++   iny
+    sty statusPos
     cmp #13
     beq +
     clc
@@ -856,18 +874,19 @@ payload:
     beq exhausted
     lda curBank
     bmi exhausted
-    ldy curLow
-    ldx #0
-    jsr getByte
     pha
+    lda curLow
+    sta ptr
+    lda curPage
+    sta ptr+1
     inc curLow
     bne +
-    inc fetch+2
-    lda fetch+2
+    inc curPage
+    lda curPage
     cmp #$a0
     bne +
-    lda #$80
-    sta fetch+2
+    lda #$81
+    sta curPage
     inc curBank
 +   ldx inIndex
     inc posL,x
@@ -882,15 +901,12 @@ payload:
 +   dec leftL
     lda leftL
     ora leftH
-    beq endRead
-    pla
-    clc
-    rts
+    bne +
+    ldy #64
+    sty $90
++   jmp fetchData
 exhausted:
     lda #13
-    jmp lastByte
-endRead:
-    pla
 lastByte:
     ldy #64
     sty $90
@@ -1029,20 +1045,19 @@ protect:
     lda #protectText-messages
     bne setStatus
 okStatus:
-    lda #0
+    lda #okText-messages
 setStatus:
-    sta statusID
-    lda #0
     sta statusPos
     rts
 messages:
-okText:      !text "00,OK,00,00",13
-syntaxText:  !text "30,SYNTAX ERROR,00,00",13
-missingText: !text "62,FILE NOT FOUND,00,00",13
-protectText: !text "26,WRITE PROTECT ON,00,00",13
-recordText:  !text "50,RECORD NOT PRESENT,00,00",13
-byteText:    !text "51,OVERFLOW IN RECORD,00,00",13
+okText:      !text "00,OK"
+suffixText:  !text ",00,00",13
+syntaxText:  !text "30,SYNTAX ERROR",0
+missingText: !text "62,FILE NOT FOUND",0
+protectText: !text "26,WRITE PROTECT ON",0
+recordText:  !text "50,RECORD NOT PRESENT",0
+byteText:    !text "51,OVERFLOW IN RECORD",0
 !align 255,248,0
-!text "MDX1PAGE"
+!text "MDX2MIR1"
 directory:
 !if directory > $9f00 { !error "No space for directory" }

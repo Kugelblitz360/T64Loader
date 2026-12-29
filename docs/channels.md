@@ -32,22 +32,30 @@ Use `LOAD "$",8` followed by `LIST` to replace BASIC memory with the catalogue, 
 
 ## Memory and design
 
-The loader uses **192 of the cassette buffer's 196 bytes**. The former $C000–$C7FF allocation is available to the program. The installed KERNAL vectors, normal file tables, CPU stack and ordinary KERNAL workspace still serve their usual roles. No extra application RAM is reserved.
+The loader occupies **157 bytes**. The first 91 bytes are code and the remaining 66 are state. The program can use $03D9–$03FF and the full $C000–$C7FF area. Standard KERNAL vectors, file tables, stack and working pointers are still used.
 
 | RAM | Bytes | Purpose |
 |---|---:|---|
-| $033C–$03B9 | 126 | Entry stubs, bank switching, return to caller, RAM copy loop |
-| $03BA–$03E1 | 40 | Ten file entries with one directory index, a two-byte cursor and a record remainder each |
-| $03E2–$03EB | 10 | Selected input, command and status |
-| $03EC–$03F6 | 11 | Temporary work and saved zero-page pointer |
-| $03F7–$03FB | 5 | Current bank, low address, remaining count and PRG header state |
-| $03FC–$03FF | 4 | Unused |
+| $033C–$0396 | 91 | Vector stubs, entry and exit, SAVE and cartridge-off filename reads |
+| $0397–$03BE | 40 | Ten directory slots, cursor pairs and record remainders |
+| $03BF–$03C8 | 10 | Selected input, command buffer, status cursor and stream page |
+| $03C9–$03D3 | 11 | Temporary work and saved zero-page pointer |
+| $03D4–$03D8 | 5 | Stream bank, low address, remaining count and PRG header state |
+| $03D9–$03FF | 39 | Unused by this loader |
 
-The return address of each RAM entry stub selects a handler in bank 0. ROM handles the name search, directory interpretation, channel selection, REL positioning, errors and LOAD scheduling. The RAM routines briefly unmap the cartridge for a caller's filename, switch to another bank for a byte or page, then restore bank 0. On CHKIN or an active seek, ROM rebuilds the selected stream's cache. The high address lives in the RAM fetch instruction. Closing a file moves the last file's four bytes with the KERNAL table entry.
+### Why one shared page
+
+Magic Desk switches the whole $8000–$9FFF window through $DE00. See [VICE manual §17.14.3.20](https://vice-emu.sourceforge.io/vice_17.html). In this design the builder repeats $8000–$80FF at exactly the same address in every bank. Code can therefore continue executing after changing banks. Bank zero alone contains the full installer, directory, handlers and RAM image. Only enter the reset and install vectors with bank zero selected.
+
+* LOAD selects the starting bank, changes banks only after $9FFF when data remains, then restores bank zero once. A 32 KiB transfer in the timing fixture spans five banks. Counting instructions on that path gives six $DE00 stores versus 256 in MDX1PAGE, excluding entry, filename access and exit. Some stores reselect the same bank.
+* A stream read prepares the cursor, selects its data bank and returns via the shared ROM epilogue directly to the RAM exit. That drops one $DE00 write per data byte, from four to three including entry and exit. Each KERNAL call still starts in bank zero and returns with the cartridge disabled.
+* Two more mirrored pages would cost another 512 bytes per subsequent bank without removing any of the remaining entry, exit or hidden-filename code. Those paths must work while cartridge ROM is absent. The compact error strings share a suffix so the stream page can occupy the former status ID byte.
+
+Each additional bank supplies 31 pages ($8100–$9FFF), or 7,936 bytes. The mirror costs 256 × (banks − 1) bytes relative to MDX1PAGE, including 1,792 bytes on 64 KiB and 32,512 bytes on 1 MiB. A single 60 KiB SEQ named A with title TEST takes 63,820 bytes before padding in MDX1PAGE and 65,868 in MDX2MIR1, so that CRT grows from 64 to 128 KiB of ROM. Keep the earlier builder for capacity-sensitive projects. Rebuild from source files or disk images when switching formats.
 
 ## Native cartridge layout
 
-The PC builder resolves the autostart address, builds the linked BASIC catalogue and converts every source offset to a physical Magic Desk bank and a CPU-visible page. Both variants use a 2,048-byte prefix, ending with the eight-byte signature `MDX1PAGE`. The first directory entry is at $8800 in bank zero. A 24-byte entry has these fields.
+The PC builder resolves the autostart address, builds the linked BASIC catalogue and converts every source offset to a physical Magic Desk bank and a CPU-visible page. Both variants use a 2,048-byte prefix, ending with the eight-byte signature `MDX2MIR1`. The first directory entry is at $8800 in bank zero. A 24-byte entry has these fields.
 
 | Offset | Bytes | Meaning |
 |---:|---:|---|
@@ -57,14 +65,14 @@ The PC builder resolves the autostart address, builds the linked BASIC catalogue
 | 18 | 2 | Little-endian PRG load address |
 | 20 | 2 | Little-endian payload length excluding the PRG header |
 | 22 | 1 | Physical bank number 0–127 |
-| 23 | 1 | Source page $80–$9F, low address always zero |
+| 23 | 1 | Source page $81–$9F, low address always zero |
 
 Slot zero is the virtual directory PRG. Its name field holds the first unused slot number at byte zero and an optional little-endian autostart PC at bytes one and two. Slots 1–254 hold user files. The index must fit in bank zero. The builder can put payloads into the unused end of that bank. It aligns each payload to 256 bytes and puts the file that would waste the most trailing space last. Gaps cost up to 255 bytes per file. This trades cartridge storage for simpler addressing and a shorter inner copy loop.
 
-The LOAD loop uses absolute indexed reads and writes. X counts bytes, with zero meaning 256, while Y starts at zero on each page. The KERNAL stream paths keep their four-byte cursor state per logical file. No T64 header, DOS sector traversal, REL side-sector lookup or hexadecimal launch parser is required in the cartridge.
+LOAD saves $AC/$AD on the stack, uses them for the destination and $AE/$AF for the source, then restores $AC/$AD. The four-way unrolled indirect-indexed loop copies whole pages with Y wrapping and X counting pages. A separate loop handles the tail. Stream seeks divide the starting page relative to $81 plus the logical page offset by 31. The quotient advances the bank and the remainder selects the page. A ninth bit contributes eight banks and eight pages.
 
 ### Optional C128 clock switch
 
-Choose `--profile channels-fast` or assemble [channels.asm](../src/channels.asm) with `-DC128_FAST=1`. The normal build defaults to zero. The fast version saves $D030 at $03F6, reusing a byte after name parsing. It sets bit zero for bulk LOAD, including autostart and catalogue loads. It restores the original register when copying completes or a bank overflow aborts a transfer. OPEN, CHRIN, GETIN and command handling do not change clock speed. The code does not blank the display. Expect possible disruption of the C128 40-column picture during an accelerated transfer.
+Choose `--profile channels-fast` or assemble [channels.asm](../src/channels.asm) with `-DC128_FAST=1`. The normal build defaults to zero. The fast version saves $D030 at $03D3, reusing a byte after name parsing. It sets bit zero for bulk LOAD, including autostart and catalogue loads. It restores the original register when copying completes or a bank overflow aborts a transfer. OPEN, CHRIN, GETIN and command handling do not change clock speed. The code does not blank the display. Expect possible disruption of the C128 40-column picture during an accelerated transfer.
 
-Run `node tools/channels.mjs --check` to rebuild both prefixes. Use the matching [packer](packer.md) to create the directory and payload pages. Rebuild previous cartridges from the original files. The implementation assumes stock ROMs, uses self-modifying code and cannot be re-entered. Do not reuse the cassette buffer or call these hooks from interrupt handlers. Code that bypasses the KERNAL and operates the IEC pins directly still bypasses this implementation. See [the emulator report](vice-results.md).
+Run `node tools/channels.mjs --check` to rebuild both prefixes. Use the matching [packer](packer.md) to create the directory and payload pages. Rebuild previous cartridges from the original files. The implementation assumes stock ROMs, uses self-modifying code and cannot be re-entered. Do not overwrite the resident bytes or call these hooks from interrupt handlers. Code that bypasses the KERNAL and operates the IEC pins directly still bypasses this implementation. See [the emulator report](vice-results.md).

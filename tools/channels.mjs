@@ -11,7 +11,7 @@ for (const fast of [false, true]) {
   const flags = fast ? ['-DC128_FAST=1'] : []
   await assemble([...flags, '-f', 'plain', '-o', file, '-l', symbols, 'channels.asm'])
   const bin = readFileSync('build/' + file)
-  if (bin.length % 256 || bin.subarray(-8).toString() !== 'MDX1PAGE') {
+  if (bin.length % 256 || bin.subarray(-8).toString() !== 'MDX2MIR1') {
     throw Error('Unexpected size or metadata page in ' + file)
   }
   console.log(file, bin.length, 'bytes,', Math.min(254,Math.floor((8192-bin.length)/24)-1), 'directory slots')

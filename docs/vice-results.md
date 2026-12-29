@@ -1,4 +1,4 @@
-# VICE 3.10 verification • MDX1PAGE
+# VICE 3.10 verification • MDX2MIR1
 
 GTK3VICE 3.10 for Windows ran the bank-zero cartridges on x64sc and x128, each in PAL and NTSC mode. Magic Desk starts x128 in C64 mode. The test runner made 80 cartridge boots and four disk-creation runs. No copyrighted game inputs or machine ROMs are included.
 
@@ -8,18 +8,20 @@ The test program at $1000 blanks the display, disables maskable interrupts and u
 
 | Machine | V6 standard | V6 fast | Channels | Channels fast | Channels speed ratio |
 |---|---:|---:|---:|---:|---:|
-| x64sc PAL | 921,485 | 921,506 | 535,906 | 535,928 | 1.000× |
-| x64sc NTSC | 921,485 | 921,506 | 535,647 | 535,670 | 1.000× |
-| x128 PAL | 921,485 | 480,054 | 535,605 | 279,155 | 1.919× |
-| x128 NTSC | 921,485 | 479,444 | 535,647 | 278,803 | 1.921× |
+| x64sc PAL | 921,485 | 921,506 | 456,025 | 456,047 | 1.000× |
+| x64sc NTSC | 921,485 | 921,506 | 455,722 | 455,744 | 1.000× |
+| x128 PAL | 921,485 | 480,054 | 455,680 | 237,501 | 1.919× |
+| x128 NTSC | 921,485 | 479,444 | 455,722 | 237,201 | 1.921× |
 
-The extended copy loop, directory and data placement differ from V6. The difference between the two channels columns isolates the clock option. On x64sc it costs 22–23 timer ticks. On x128 it cuts elapsed LOAD time by about 48%. The V6 compact and full profiles were also checked for correct payloads. These are measurements of one synthetic workload.
+The extended copy loop, directory and data placement differ from V6. The difference between the two channels columns isolates the clock option. On x64sc it costs 22 timer ticks. On x128 it cuts elapsed LOAD time by about 48%. The V6 compact and full profiles were also checked for correct payloads. These are measurements of one synthetic workload.
+
+The preceding MDX1PAGE benchmark took 535,906 ticks on PAL x64sc and 279,155 ticks on accelerated PAL x128. The new implementation takes about 15% fewer ticks on both. The unrolled copy loop and reduced bank switching changed together, so the timings measure their combined effect.
 
 ## Register and memory checks
 
-- The monitor stopped at the RAM copy entry $03A1 with I/O visible. Fast x128 showed $FC before the timed load, $FD at the separate copy-entry breakpoint and $FC afterward. Normal x128 stayed at $FC. Both x64sc variants reported $FF. A deliberately malformed start at bank 127, page $9F forced an error after the first page. Carry was set and the clock was restored.
-- Both channel profiles passed the 10 KiB sequential read across a bank boundary, PRG header reads, GETIN, the command channel, REL record 257 byte 3 and final-byte status. The tests checked status responses 00, 50, 51 and 26, OPEN, CLOSE, CLALL, BASIC GET#, INPUT#, PRINT# positioning and the linked directory.
-- All eight RAM stress runs passed. A program occupying $C000–$C7FF used ten independent file handles, read a name beneath the cartridge, closed a middle handle with the last one selected, and resumed that handle. It loaded a 24 KiB PRG from slot 254 and resumed a stream. The monitor verified the entire payload including the bytes beneath BASIC ROM, the original 2 KiB program and all four unused guard bytes at $03FC–$03FF.
+- The monitor stopped at the mirrored ROM bank select at $800C with I/O visible. Fast x128 showed $FC before the timed load, $FD at the separate copy-entry breakpoint and $FC afterward. Normal x128 stayed at $FC. Both x64sc variants reported $FF. A deliberately malformed start at bank 127, page $9F forced an error after the first page. Carry was set and the clock was restored.
+- Both channel profiles passed the 10 KiB sequential read across a bank boundary, PRG header reads, GETIN, the command channel, REL record 7,937 byte 3 and final-byte status. The tests checked status responses 00, 50, 51 and 26, OPEN, CLOSE, CLALL, BASIC GET#, INPUT#, PRINT# positioning and the linked directory.
+- All eight RAM stress runs passed. A program occupying $C000–$C7FF used ten independent file handles, read a name beneath the cartridge, closed a middle handle with the last one selected, and resumed that handle. It loaded a 24 KiB PRG from slot 254 and resumed a stream. The monitor verified the entire payload including the bytes beneath BASIC ROM, the original 2 KiB program and all 39 unused guard bytes at $03D9–$03FF.
 - For each video standard VICE created a D64 and D81 using c1541 and BASIC on emulated 1541 and 1581 drives. Both wrote a sequential file and two eight-byte REL records. DOS allocated 31 records. The importer retained all 248 bytes and the record size. Both machines ran the BASIC read test from both converted cartridges.
 - The Python tests additionally exercise fragmented data chains, loop and sector checks, disk error maps, alignment, address bounds and filename validation.
 

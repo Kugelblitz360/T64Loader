@@ -22,7 +22,7 @@ HEADER = struct.Struct("<32sHHH2x24s")
 ENTRY = struct.Struct("<BBHH2xI4x16s")
 BANK = 8192
 LIMIT = 128 * BANK
-TAG = b"MDX1PAGE"
+TAG = b"MDX2MIR1"
 INDEX = struct.Struct("<16sBBHHBB")
 CHANNELS = ("channels", "channels-fast")
 
@@ -194,7 +194,7 @@ def catalogue(files, title):
 def aligned_image(loader, files, title):
     """Native Magic Desk index. Slot zero is the catalogue and boot descriptor."""
     if loader[-8:] != TAG or len(loader) != 2048:
-        raise ValueError("expected the matching MDX1PAGE channel loader")
+        raise ValueError("expected the matching MDX2MIR1 channel loader")
     n = len(files) + 1
     if n > 255 or len(loader) + n * INDEX.size > BANK:
         raise ValueError("maximum 254 user entries")
@@ -207,12 +207,25 @@ def aligned_image(loader, files, title):
         pad = -absolute % 256
         data.extend(b"\xff" * pad)
         absolute += pad
-        if absolute + len(f.data) > LIMIT:
+        if absolute % BANK == 0:
+            data.extend(loader[:256])
+            absolute += 256
+        if absolute >= LIMIT:
             raise ValueError("directory, alignment and data exceed 1 MiB")
         bank, within = divmod(absolute, BANK)
         INDEX.pack_into(directory, slot*INDEX.size, f.name.ljust(16), 254 if f.prg else 0,
                         f.record, f.start, len(f.data), bank, 0x80 + within//256)
-        data.extend(f.data)
+        # No trailing mirror until another byte actually needs the next bank.
+        payload = memoryview(f.data)
+        while payload:
+            chunk = BANK - absolute % BANK
+            data.extend(payload[:chunk])
+            payload = payload[chunk:]
+            if payload:
+                absolute += chunk + 256
+                if absolute >= LIMIT:
+                    raise ValueError("directory, alignment and data exceed 1 MiB")
+                data.extend(loader[:256])
 
     # Keep logical order stable. The last file pays no trailing alignment.
     entries = [File(b"$", 0x0801, catalogue(files, title))] + files
@@ -231,7 +244,12 @@ def cartridge(prefix, image):
     if len(data) > LIMIT:
         raise ValueError("combined data exceeds 1 MiB")
     size = max(65536, 1 << (len(data)-1).bit_length())
-    data = data.ljust(size, b"\xff")
+    if prefix[-8:] == TAG:
+        data = bytearray(data.ljust(size, b"\xff"))
+        for base in range(BANK, size, BANK):
+            data[base:base+256] = prefix[:256]
+    else:
+        data = data.ljust(size, b"\xff")
     out = bytearray(struct.pack(">16sIHHBB6x32s", b"C64 CARTRIDGE   ", 64,
                                 0x100, 19, 0, 1, b"Magic Desk"))
     for offset in range(0, size, BANK):

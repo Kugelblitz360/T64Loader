@@ -171,12 +171,12 @@ readError:
     tax
     pla
     rts
-absent: !byte $50,$63,2,1,1,13
+absent: !byte $50,$63,2,31,1,13
 tooFar: !byte $50,$63,1,0,9,13
 seq: !text "0:ABC,S,R"
 rel: !text "DATA"
 prg: !text "CODE"
-command: !byte $50,$63,1,1,3,13
+command: !byte $50,$63,1,31,3,13
 count: !word 0
 bad: !byte 0
 !fill $1200-*,0

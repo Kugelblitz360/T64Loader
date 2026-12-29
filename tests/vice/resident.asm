@@ -3,9 +3,9 @@
 *=$c000
     sei
     cld
-    ldx #3
+    ldx #38
     lda #$a5
--   sta $03fc,x
+-   sta $03d9,x
     dex
     bpl -
     ; SETNAM points to RAM hidden when ROM bank zero is selected.

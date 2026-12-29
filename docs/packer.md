@@ -1,11 +1,11 @@
 # Building a Magic Desk cartridge on the PC
 
-The standalone `t64cart-mdx.py` requires Python 3.10+ and contains all six bank-zero prefixes. Inside the source ZIP it is named `t64cart.py`. The development version at `tools/t64cart.py` reads `bin/` instead. Run `python tools/standalone.py` to regenerate the single-file distribution.
+The standalone `t64cart-mirror.py` requires Python 3.10+ and contains all six bank-zero prefixes. Inside the source ZIP it is named `t64cart.py`. The development version at `tools/t64cart.py` reads `bin/` instead. Run `python tools/standalone.py` to regenerate the single-file distribution.
 
 ```sh
-python t64cart-mdx.py "My Game" --profile channels
-python t64cart-mdx.py "Disk 1.d64" --profile channels-fast
-python t64cart-mdx.py "Database.d81" --title "MY DATABASE" -o out/database
+python t64cart-mirror.py "My Game" --profile channels
+python t64cart-mirror.py "Disk 1.d64" --profile channels-fast
+python t64cart-mirror.py "Database.d81" --title "MY DATABASE" -o out/database
 ```
 
 The program creates a separate **.t64** and **.crt** beside the input or at the selected output stem. It checks both paths before writing. Use `--force` to replace existing regular output files. The tool uses only the Python standard library. VICE and ACME are needed only to rerun emulator tests or build new loader binaries.
@@ -19,7 +19,7 @@ The program creates a separate **.t64** and **.crt** beside the input or at the 
 | channels | 2,048 B | 254 | Disk-image default, native index and device-8 streams |
 | channels-fast | 2,048 B | 254 | Same extended loader with temporary C128 acceleration for LOAD |
 
-The extended builds are separate experiments. Their CRTs contain an [MDX1PAGE index](channels.md) and aligned payloads. The independent T64 is an interchange export. Concatenating that T64 with an extended prefix will not produce a working cartridge. The four original V6 profiles still use a T64 inside the ROM.
+The extended builds are separate experiments. Their CRTs contain an [MDX2MIR1 index](channels.md) and aligned payloads. The independent T64 is an interchange export. Concatenating that T64 with an extended prefix will not produce a working cartridge. The four original V6 profiles still use a T64 inside the ROM.
 
 ## Reading disks
 
@@ -41,4 +41,4 @@ Use names of 1–16 characters excluding the suffix. Lowercase ASCII is converte
 
 The [VICE manual](https://vice-emu.sourceforge.io/vice_17.html) describes T64 in §17.2, D64 in §17.5, D81 in §17.8 and the CRT packet format. The T64 uses the C64S signature, version $0101, a 64-byte header and packed 32-byte type-1 entries. Fields are little endian, names and the title use space padding, and PRG load addresses are stored in the entries. An exclusive end at $10000 is encoded as zero. Above 63 entries the tool warns about the old C64S limit.
 
-T64 has no standard record-length field. The independent tape exports REL bytes as SEQ, so retain the original disk or .rel files. The extended CRT preserves the record lengths. The Magic Desk CRT uses ID 19, big-endian metadata and 8 KiB ROM packets at $8000. Unused bytes are $FF, padded to a power of two between 64 KiB and 1 MiB.
+T64 has no standard record-length field. The independent tape exports REL bytes as SEQ, so retain the original disk or .rel files. The extended CRT preserves the record lengths. The Magic Desk CRT uses ID 19, big-endian metadata and 8 KiB ROM packets at $8000. The mirrored profiles reserve the first 256 bytes of each following bank, including padding banks. The remaining unused bytes are $FF, padded to a power of two between 64 KiB and 1 MiB.
