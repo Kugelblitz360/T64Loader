@@ -1,4 +1,4 @@
-"""Bundle the Python packer and all five bank-zero profiles in build/."""
+"""Bundle the Python packer and all bank-zero profiles in build/."""
 import base64
 from pathlib import Path
 import textwrap

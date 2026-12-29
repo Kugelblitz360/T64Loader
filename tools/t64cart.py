@@ -16,12 +16,15 @@ LOADERS = {
     "standard": "T64Loader_V6.bin",
     "fast": "T64Loader_V6_C128.bin",
     "channels": "T64Loader_Channels.bin",
+    "channels-fast": "T64Loader_Channels_C128.bin",
 }
 HEADER = struct.Struct("<32sHHH2x24s")
 ENTRY = struct.Struct("<BBHH2xI4x16s")
 BANK = 8192
 LIMIT = 128 * BANK
-TAG = b"T64REL01"
+TAG = b"MDX1PAGE"
+INDEX = struct.Struct("<16sBBHHBB")
+CHANNELS = ("channels", "channels-fast")
 
 
 @dataclass(frozen=True)
@@ -42,49 +45,114 @@ def encoded(text, width):
     return text.upper().encode("ascii")
 
 
-def collect(folder, profile):
-    files = []
-    seen = set()
+def disk_entries(path):
+    """Walk the normal DOS data chains. REL index sectors are not payload."""
+    size = path.stat().st_size
+    d81 = path.suffix.lower() == ".d81"
+    choices = ([40]*80,) if d81 else tuple(
+        [21]*17 + [19]*7 + [18]*6 + [17]*(n-30) for n in range(35, 43))
+    tracks = next((g for g in choices if size in (sum(g)*256, sum(g)*257)), None)
+    if tracks is None:
+        raise ValueError(f"{path.name}: unsupported disk geometry or truncated image")
+    raw = path.read_bytes()
+    if len(raw) != size:
+        raise ValueError("disk changed during read")
+    errors = raw[sum(tracks)*256:]
+    offsets = [sum(tracks[:i]) for i in range(len(tracks))]
+    occupied = {(40, 0), (40, 1), (40, 2)} if d81 else {(18, 0)}
+
+    def chain(track, sector):
+        if not track:
+            raise ValueError("missing first sector")
+        while track:
+            if not 1 <= track <= len(tracks) or sector >= tracks[track-1]:
+                raise ValueError(f"invalid sector {track}/{sector}")
+            if (track, sector) in occupied:
+                raise ValueError(f"loop, cross-link or reserved sector at {track}/{sector}")
+            occupied.add((track, sector))
+            i = offsets[track-1] + sector
+            if errors and errors[i] != 1:
+                raise ValueError(f"disk error {errors[i]} at {track}/{sector}")
+            block = raw[256*i:256*i+256]
+            yield block
+            track, sector = block[:2]
+
+    sectors = list(chain(40, 3) if d81 else chain(18, 1))
+    for block in sectors:
+        for i in range(0, 256, 32):
+            item = block[i:i+32]
+            flags = item[2]
+            kind = flags & 7
+            if kind == 0:
+                continue
+            field = item[5:21].rstrip(b"\xa0 ")
+            name = bytes(c-128 if 193 <= c <= 218 else c for c in field).decode("ascii")
+            if not flags & 128 or kind not in (1, 2, 4):
+                raise ValueError(f"{name!r}: unclosed or unsupported DOS type 0x{flags:02X}")
+            record = item[23] if kind == 4 else 0
+            if kind == 4 and not 1 <= record <= 254:
+                raise ValueError(f"{name}: invalid REL record length {record}")
+            data = bytearray()
+            for sector in chain(item[3], item[4]):
+                if not sector[0] and not sector[1]:
+                    raise ValueError(f"{name}: invalid final sector length")
+                end = 256 if sector[0] else sector[1]+1
+                data.extend(sector[2:end])
+            yield name, name, bytes(data), kind == 2, record
+
+
+def folder_entries(folder):
     for path in sorted(folder.iterdir(), key=lambda p: p.name.casefold()):
         ext = path.suffix.lower()
         if not path.is_file() or ext not in (".prg", ".seq", ".rel"):
             continue
         if path.is_symlink():
             raise ValueError(f"{path}: symlinks are not supported")
-        if len(files) >= 238:
-            raise ValueError("the largest V6 directory holds 238 files")
         name, record = path.stem, 0
         if ext == ".rel":
             name, _, number = name.rpartition(".")
             if not name or not re.fullmatch("[0-9]{1,3}", number) or not 1 <= int(number) <= 254:
                 raise ValueError(f"{path.name}: use NAME.80.rel with record size 1..254")
             record = int(number)
-        key = encoded(name, 16)
-        if key in seen:
-            raise ValueError(f"{path.name}: duplicate after uppercasing and removing suffixes")
-        seen.add(key)
         if path.stat().st_size > 65538:
             raise ValueError(f"{path.name}: file too large")
-        data = path.read_bytes()
-        prg = ext == ".prg"
+        yield path.name, name, path.read_bytes(), ext == ".prg", record
+
+
+def collect(folder, profile):
+    files = []
+    seen = set()
+    if folder.is_dir():
+        entries = folder_entries(folder)
+    elif folder.is_file() and folder.suffix.lower() in (".d64", ".d81"):
+        entries = disk_entries(folder)
+    else:
+        raise ValueError("expected a directory, D64 or D81 image")
+    for label, name, data, prg, record in entries:
+        if len(files) >= 254:
+            raise ValueError("the channel directory holds at most 254 files")
+        key = encoded(name, 16)
+        if key in seen:
+            raise ValueError(f"{label}: duplicate name after PETSCII normalization")
+        seen.add(key)
         if prg:
             start, data = int.from_bytes(data[:2], "little"), data[2:]
             if start < 0x400:
-                raise ValueError(f"{path.name}: load below $0400 risks overwriting the loader")
+                raise ValueError(f"{label}: load below $0400 risks overwriting the loader")
         else:
-            if profile != "channels":
-                raise ValueError(f"{path.name}: use --profile channels for SEQ or REL")
+            if profile not in CHANNELS:
+                raise ValueError(f"{label}: use --profile channels or channels-fast for SEQ or REL")
             start = 0
         if len(data) < 2 or start + len(data) > 65536 or (not prg and len(data) > 65535):
-            raise ValueError(f"{path.name}: need at least two payload bytes and no address wrap")
+            raise ValueError(f"{label}: need at least two payload bytes and no address wrap")
         if record and len(data) % record:
-            raise ValueError(f"{path.name}: partial final record")
+            raise ValueError(f"{label}: partial final record")
         if key.startswith(b"!"):
             if not prg or not re.match(rb"![0-9A-F]{4}", key):
-                raise ValueError(f"{path.name}: ! is reserved for !HHHH PRG autostart")
+                raise ValueError(f"{label}: ! is reserved for !HHHH PRG autostart")
             pc = int(key[1:5], 16)
             if not start <= pc < start + len(data):
-                raise ValueError(f"{path.name}: autostart target outside payload")
+                raise ValueError(f"{label}: autostart target outside payload")
         files.append(File(key, start, data, prg, record))
     if not files:
         raise ValueError("no input files found (use .prg with a two-byte load address)")
@@ -123,6 +191,40 @@ def catalogue(files, title):
     return bytes(data) + b"\0\0"
 
 
+def aligned_image(loader, files, title):
+    """Native Magic Desk index. Slot zero is the catalogue and boot descriptor."""
+    if loader[-8:] != TAG or len(loader) != 2048:
+        raise ValueError("expected the matching MDX1PAGE channel loader")
+    n = len(files) + 1
+    if n > 255 or len(loader) + n * INDEX.size > BANK:
+        raise ValueError("maximum 254 user entries")
+    launch = int(files[0].name[1:5], 16) if files[0].name.startswith(b"!") else 0
+    directory = bytearray(n * INDEX.size)
+    data = bytearray()
+
+    def place(slot, f):
+        absolute = len(loader) + len(directory) + len(data)
+        pad = -absolute % 256
+        data.extend(b"\xff" * pad)
+        absolute += pad
+        if absolute + len(f.data) > LIMIT:
+            raise ValueError("directory, alignment and data exceed 1 MiB")
+        bank, within = divmod(absolute, BANK)
+        INDEX.pack_into(directory, slot*INDEX.size, f.name.ljust(16), 254 if f.prg else 0,
+                        f.record, f.start, len(f.data), bank, 0x80 + within//256)
+        data.extend(f.data)
+
+    # Keep logical order stable. The last file pays no trailing alignment.
+    entries = [File(b"$", 0x0801, catalogue(files, title))] + files
+    last = max(range(n), key=lambda i: -len(entries[i].data) % 256)
+    for i, f in enumerate(entries):
+        if i != last:
+            place(i, f)
+    place(last, entries[last])
+    struct.pack_into("<BH", directory, 0, n, launch)
+    return bytes(directory + data)
+
+
 def cartridge(prefix, image):
     # Magic Desk hardware ID 19. Big-endian CRT fields, 8 KiB ROM chips.
     data = prefix + image
@@ -152,28 +254,20 @@ def write(path, content, force):
 
 
 def build(folder, base, profile="compact", title="T64LOADER", force=False):
-    if not folder.is_dir():
-        raise ValueError(f"not an input directory: {folder}")
     loader = read_loader(profile)
     if loader[4:9] != b"\xc3\xc2\xcd80" or len(loader) % 256:
         raise ValueError("invalid loader prefix")
     files = collect(folder, profile)
-    slots = (BANK - len(loader) - 64) // 32
+    slots = 254 if profile in CHANNELS else (BANK - len(loader) - 64) // 32
     if len(files) > slots:
         raise ValueError(f"{profile}: directory has {len(files)} entries, maximum {slots}")
     if len(files) > 63:
         print("Warning: more than 63 entries exceeds legacy C64S limits.", file=sys.stderr)
     label = encoded(title, 24)
     image = tape(files, label)
-    extra = b""
-    if profile == "channels":
-        if loader[-256:-248] != TAG or slots > 200:
-            raise ValueError("channel loader metadata page missing or incompatible")
-        extra = catalogue(files, label)
-        directory = ENTRY.pack(1, 0x82, 0x0801, 0x0801 + len(extra), len(image), b"$".ljust(16))
-        loader = loader[:-248] + bytes(f.record for f in files).ljust(216, b"\0") + directory
-    if len(image) + len(loader) + len(extra) > LIMIT:
-        raise ValueError("loader and T64 exceed 1 MiB")
+    body = aligned_image(loader, files, label) if profile in CHANNELS else image
+    if len(body) + len(loader) > LIMIT:
+        raise ValueError("loader and data exceed 1 MiB")
     t64, crt = (Path(str(base) + suffix) for suffix in (".t64", ".crt"))
     for output in (t64, crt):
         if output.is_symlink() or (output.exists() and (not force or not output.is_file())):
@@ -183,7 +277,7 @@ def build(folder, base, profile="compact", title="T64LOADER", force=False):
     saved = t64.read_bytes()
     if saved != image:
         raise ValueError("T64 readback mismatch")
-    write(crt, cartridge(loader, saved + extra), force)
+    write(crt, cartridge(loader, body), force)
     return files, t64, crt
 
 
@@ -193,15 +287,18 @@ def read_loader(profile):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("directory", type=Path, help="directory of .prg files")
+    parser.add_argument("input", type=Path, help="directory, .d64 or .d81")
     parser.add_argument("-o", "--output", type=Path, help="output stem without extension")
-    parser.add_argument("--profile", choices=LOADERS, default="compact")
+    parser.add_argument("--profile", choices=LOADERS, help="default: channels for disks, compact for folders")
     parser.add_argument("--title", default="T64LOADER", help="up to 24 PETSCII characters")
     parser.add_argument("--force", action="store_true", help="replace existing .t64 and .crt")
     args = parser.parse_args()
-    folder = args.directory.resolve()
+    folder = args.input.resolve()
+    disk = folder.is_file()
+    base = args.output or (folder.with_suffix("") if disk else folder)
+    profile = args.profile or ("channels" if disk else "compact")
     try:
-        files, t64, crt = build(folder, args.output or folder, args.profile, args.title, args.force)
+        files, t64, crt = build(folder, base, profile, args.title, args.force)
     except (OSError, ValueError) as exc:
         parser.error(str(exc))
     for f in files:

@@ -1,13 +1,20 @@
 ; T64Loader experimental ROM-resident device 8, stock C64 KERNAL
-; Assemble directly with ACME. Patch the last metadata page with t64cart.py.
+; Assemble directly with ACME. Append a page-aligned MDX directory with t64cart.py.
 ; All private resident code and data live in the cassette buffer.
+!ifndef C128_FAST { C128_FAST = 0 } ; ACME -DC128_FAST=1 for accelerated LOAD
 lat=$0259
 fat=$0263
 sat=$026d
 nopen=$98
 ptr=$ae
-DIR=TAPESTART+$40
-COUNT=TAPESTART+$22
+COUNT=directory           ; first unused slot, slot zero describes LOAD "$"
+launchPC=directory+1
+kind=16                   ; initial cursor low byte ($fe = PRG, 0 = stream)
+recordSize=17
+startAddr=18
+byteCount=20
+sourceBank=22
+sourcePage=23
 *=$8000
     !word cold,install
     !byte $c3,$c2,$cd,$38,$30
@@ -29,49 +36,18 @@ cold:
     jsr $e453
     jsr $e3bf
     jsr install
-    lda DIR
+    lda launchPC+1
     beq basic
-    lda DIR+16
-    cmp #$21
-    bne basic
-    ldx #0
-    ldy #2
-pair:
-    jsr digit
-    asl
-    asl
-    asl
-    asl
-    sta action,y
-    jsr digit
-    ora action,y
-    sta action,y
-    dey
-    bne pair
-    sty $b7
-    sty savedA+1
+    sta action+2
+    lda launchPC
+    sta action+1
+    lda #0
+    sta $b7
+    sta savedA+1
     jsr load
     bcs basic
     php
     jmp startProgram
-digit:
-    inx
-    lda DIR+16,x
-    sec
-    sbc #$30
-    bcc invalid
-    cmp #10
-    bcc valid
-    sbc #7
-    cmp #10
-    bcc invalid
-    cmp #16
-    bcs invalid
-valid:
-    rts
-invalid:
-    pla
-    pla
 basic:
     lda #<$e39a
     sta action+1
@@ -176,10 +152,10 @@ copy:
     sta $01
 block:
     lda $8000,y
-    sta (ptr),y
+destination:
+    sta $0400,y
     iny
-stopY:
-    cpy #0
+    dex
     bne block
     lda #$37
     sta $01
@@ -209,6 +185,7 @@ bank       = codeEnd+57
 offset     = codeEnd+58
 nameLen    = codeEnd+59
 first      = codeEnd+60
+oldClock   = first           ; name parsing is over before bulk copying starts
 ; Selected stream only. fetch+2 is the current high byte of its address.
 curBank    = codeEnd+61
 curLow     = codeEnd+62
@@ -268,14 +245,9 @@ foreign:
     sty action+2
     pla
     pla
-    lda oldL
-    sta ptr
-    lda oldH
-    sta ptr+1
 tail:
     lda #$4c
     sta action
-    jmp leave
 restore:
     lda oldL
     sta ptr
@@ -337,20 +309,15 @@ chFile:
 +   ldx nopen
     lda offset
     sta slot,x
-    jsr meta
-    lda rec
-    sta remain,x
-    ldy #1
+    ldy #recordSize
     lda (ptr),y
-    cmp #$82
-    bne +
-    lda #$fe                 ; -2 and -1 are PRG address bytes
+    sta remain,x
+    dey
+    lda (ptr),y
     sta posL,x
-    lda #$ff
-    bne ++
-+   lda #0
-    sta posL,x
-++  sta posH,x
+    beq +
+    lda #$ff                 ; -2 and -1 are PRG address bytes
++   sta posH,x
     jsr okStatus
 register:
     ldx nopen
@@ -595,7 +562,7 @@ scan:
     jsr getName
     cmp #$24
     bne +
-    lda #200
+    lda #0
     sta offset
     jmp point
 +   cmp #$2a
@@ -603,27 +570,18 @@ scan:
     lda #0
     sta nameLen
 normalScan:
-    lda COUNT+1
-    bne notName
-    lda COUNT
-    cmp #(($a000-DIR)/32)+1
-    bcs notName
-    lda #0
+    lda #1
     sta offset
 scanEntry:
     lda offset
     cmp COUNT
     bcs notName
     jsr point
-    ldy #0
-    lda (ptr),y
-    beq nextSlot
     lda rec
     bne checkName
-    iny
+    ldy #kind
     lda (ptr),y
-    cmp #$82
-    bne nextSlot
+    beq nextSlot
 checkName:
     lda nameLen
     beq matched
@@ -633,8 +591,7 @@ compare:
     lda tempL
     cmp nameLen
     bcs padding
-    clc
-    adc first
+    adc first            ; CMP above left carry clear
     tay
     jsr getName
     jmp compareByte
@@ -643,15 +600,11 @@ padding:
     beq matched
     lda #32
 compareByte:
-    pha
-    lda tempL
-    ora #16
-    tay
-    pla
+    ldy tempL
     cmp (ptr),y
     bne nextSlot
     inc tempL
-    cpy #31
+    cpy #15
     bne compare
 matched:
     clc
@@ -659,108 +612,46 @@ matched:
 nextSlot:
     inc offset
     bne scanEntry
-; Offset 200 denotes the synthetic BASIC directory.
+; ptr = directory + 24 * slot. Bytes 0..15 are the padded PETSCII name.
 point:
+    lda #0
+    sta ptr+1
     lda offset
-    cmp #200
-    bne +
-    lda #<catalogueEntry
+    asl
+    rol ptr+1
+    adc offset             ; ROL cleared carry
+    bcc +
+    inc ptr+1
++   ldy #3
+-   asl
+    rol ptr+1
+    dey
+    bne -
     sta ptr
-    lda #>catalogueEntry
+    lda ptr+1
+    adc #>directory
     sta ptr+1
     clc
     rts
-+   asl
-    asl
-    asl
-    asl
-    asl
-    clc
-    adc #<DIR
-    sta ptr
-    lda #>DIR
-    adc #0
-    sta ptr+1
-    lda offset
-    lsr
-    lsr
-    lsr
-    clc
-    adc ptr+1
-    sta ptr+1
-    clc
-    rts
-; Recover immutable attributes from the T64 entry at OPEN, CHKIN or seek.
 meta:
     lda slot,x
     sta offset
     jsr point
-length:
-    ldy offset
-    lda recordTable,y
+    ldy #recordSize
+    lda (ptr),y
     sta rec
-    ldy #4
+    ldy #byteCount
     lda (ptr),y
-    ldy #2
-    sec
-    sbc (ptr),y
     sta sizeL
-    ldy #5
+    iny
     lda (ptr),y
-    ldy #3
-    sbc (ptr),y
     sta sizeH
     rts
 
-; Add the 16-bit stream position to the little-endian file offset.
-; Return A=Magic Desk bank, Y=low address, tempH=high ROM address.
-address:
-    clc
-    ldy #8
-    lda (ptr),y
-    adc tempL
-    pha
-    iny
-    lda (ptr),y
-    adc tempH
-    sta tempH
-    iny
-    lda (ptr),y
-    adc #0
-    cmp #16
-    bcs overflow
-    asl
-    asl
-    asl
-    sta bank
-    lda tempH
-    clc
-    adc #>(TAPESTART-$8000)
-    sta tempH
-    ror
-    lsr
-    lsr
-    lsr
-    lsr
-    clc
-    adc bank
-    sta bank
-    lda tempH
-    and #31
-    ora #$80
-    sta tempH
-    pla
-    tay
-    lda bank
-    bmi badBank
-    clc
-    rts
-overflow:
-    pla
-badBank:
+loadFail:
+    lda #4
     sec
     rts
-
 load:
     lda savedA+1
     bne loadFail
@@ -768,76 +659,54 @@ load:
     sta $93
     jsr loadName
     bcs loadFail
-    jsr length
-    lda sizeL
-    ora sizeH
-    beq loadFail
-    ldy #3
+    ; PC has validated start/length and resolved the physical bank and page.
+    ldy #startAddr
+    lda (ptr),y
+    sta destination+1
+    iny
     lda (ptr),y
     cmp #4
     bcc loadFail
-    ldy #4
-    lda (ptr),y
-    sta oldL
+    sta destination+2
     iny
     lda (ptr),y
-    sta oldH
-    ora oldL
-    beq loadReady
-    ldy #2
-    lda (ptr),y
-    cmp oldL
-    iny
-    lda (ptr),y
-    sbc oldH
-    bcs loadFail
-loadReady:
-    lda #0
-    sta tempL
-    sta tempH
-    jsr address
-    bcs loadFail
-    sty offset
-    lda tempH
-    sta block+2
-    ldy #2
-    lda (ptr),y
-    sec
-    sbc offset
-    sta tempL
-    iny
-    lda (ptr),y
-    sbc #0
-    sta ptr+1
-    lda tempL
-    sta ptr
-    jmp pages
-loadFail:
-    lda #4
-    sec
-    rts
-pages:
-    ; Index by the source low byte. Adjust the destination base once.
-    ldy offset
-    tya
-    clc
-    adc sizeL
     sta sizeL
-    lda sizeH
-    adc #0
+    clc
+    adc destination+1
+    sta oldL
+    sta savedX+1
+    iny
+    lda (ptr),y
     sta sizeH
-    ldx #0
+    adc destination+2
+    sta oldH
+    sta savedY+1
+    iny
+    lda (ptr),y
+    bmi loadFail
+    sta bank
+    iny
+    lda (ptr),y
+    sta block+2
+pages:
+!if C128_FAST {
+    lda $d030
+    sta oldClock
+    ora #1
+    sta $d030
+}
+    ldy #0
+    ; loadName left X zero, so both indices wrap after 256 bytes.
 pageLoop:
     lda sizeH
     beq partial
-    stx stopY+1
     lda bank
     jsr copy
     dec sizeH
     lda sizeH
     ora sizeL
     beq complete
-    inc ptr+1
+    inc destination+2
     inc block+2
     lda block+2
     cmp #$a0
@@ -845,20 +714,89 @@ pageLoop:
     lda #$80
     sta block+2
     inc bank
+!if C128_FAST {
+    bmi clockFail
+} else {
     bmi loadFail
+}
     bpl pageLoop
 partial:
-    lda sizeL
-    sta stopY+1
+    ldx sizeL
     lda bank
     jsr copy
 complete:
-    lda oldL
-    sta savedX+1
-    lda oldH
-    sta savedY+1
+!if C128_FAST {
+    lda oldClock
+    sta $d030
+}
     lda #0
     clc
+    rts
+
+!if C128_FAST {
+clockFail:
+    lda oldClock
+    sta $d030
+    jmp loadFail
+}
+
+; Translate once per CHKIN or active-channel seek. Only the selected
+; stream has a cached bank and byte count. All ten positions stay independent.
+prime:
+    jsr meta
+    lda #0
+    sta header
+    lda posL,x
+    sta tempL
+    lda posH,x
+    sta tempH
+    cmp #$ff
+    bne countBytes
+    ldy #kind
+    lda (ptr),y
+    beq countBytes
+    lda #0
+    sta tempL
+    sta tempH
+    sec
+    sbc posL,x
+    sta header
+countBytes:
+    sec
+    lda sizeL
+    sbc tempL
+    sta leftL
+    lda sizeH
+    sbc tempH
+    sta leftH
+    lda rec
+    beq +
+    lda remain,x
+    sta leftL
+    lda #0
+    sta leftH
++   ; One bank is 32 pages. Add the cursor's page to the relative page.
+    lda tempL
+    sta curLow
+    ldy #sourcePage
+    lda (ptr),y
+    and #31
+    clc
+    adc tempH
+    pha
+    ror
+    lsr
+    lsr
+    lsr
+    lsr
+    dey
+    clc
+    adc (ptr),y
+    sta curBank
+    pla
+    and #31
+    ora #$80
+    sta fetch+2
     rts
 
 chGet:
@@ -881,11 +819,8 @@ fromCart:
     ldx inIndex
     lda sat,x
     cmp #$6f
-    beq +
-    jmp readData
-+
-    ldy statusID
-    lda statusOffsets,y
+    bne readData
+    lda statusID
     clc
     adc statusPos
     tay
@@ -898,54 +833,6 @@ fromCart:
 +   jsr okStatus
     lda #13
     jmp lastByte
-; Translate once per CHKIN or active-channel seek. Only the selected
-; stream has a cached bank and byte count. All ten positions stay independent.
-prime:
-    jsr meta
-    lda #0
-    sta header
-    lda posL,x
-    sta tempL
-    lda posH,x
-    sta tempH
-    cmp #$ff
-    bne countBytes
-    ldy #1
-    lda (ptr),y
-    cmp #$82
-    bne countBytes
-    lda #0
-    sta tempL
-    sta tempH
-    sec
-    sbc posL,x
-    sta header
-countBytes:
-    sec
-    lda sizeL
-    sbc tempL
-    sta leftL
-    lda sizeH
-    sbc tempH
-    sta leftH
-    lda rec
-    beq +
-    lda remain,x
-    sta leftL
-    lda #0
-    sta leftH
-+   jsr address
-    bcs empty
-    sta curBank
-    sty curLow
-    lda tempH
-    sta fetch+2
-    rts
-empty:
-    lda #0
-    sta leftL
-    sta leftH
-    rts
 readData:
     lda header
     beq payload
@@ -956,7 +843,7 @@ readData:
     inc posL,x
     bne +
     inc posH,x
-+   lda #3
++   lda #startAddr+1
     sec
     sbc header
     tay
@@ -1029,12 +916,9 @@ chWrite:
 ; Position command via OPEN 15 or CHKOUT / CHROUT / CLRCHN.
 ; P, channel (+96 allowed), record low, high, optional byte (1-based).
 execute:
-    php
-    cld
     jsr parseCmd
     lda #0
     sta cmdLen
-    plp
     rts
 parseCmd:
     lda cmd
@@ -1130,19 +1014,19 @@ haveByte:
 okJump:
     jmp okStatus
 badByte:
-    lda #1
+    lda #byteText-messages
     bne setStatus
 noRecord:
-    lda #2
+    lda #recordText-messages
     bne setStatus
 syntax:
-    lda #3
+    lda #syntaxText-messages
     bne setStatus
 missing:
-    lda #4
+    lda #missingText-messages
     bne setStatus
 protect:
-    lda #5
+    lda #protectText-messages
     bne setStatus
 okStatus:
     lda #0
@@ -1151,9 +1035,6 @@ setStatus:
     lda #0
     sta statusPos
     rts
-statusOffsets:
-    !byte 0,byteText-messages,recordText-messages,syntaxText-messages
-    !byte missingText-messages,protectText-messages
 messages:
 okText:      !text "00,OK,00,00",13
 syntaxText:  !text "30,SYNTAX ERROR,00,00",13
@@ -1161,11 +1042,7 @@ missingText: !text "62,FILE NOT FOUND,00,00",13
 protectText: !text "26,WRITE PROTECT ON,00,00",13
 recordText:  !text "50,RECORD NOT PRESENT,00,00",13
 byteText:    !text "51,OVERFLOW IN RECORD,00,00",13
-!align 255,0,0
-!text "T64REL01"
-recordTable:
-!fill 216,0
-catalogueEntry:
-!fill 32,0
-TAPESTART:
-!if TAPESTART > $9f00 { !error "No space for directory" }
+!align 255,248,0
+!text "MDX1PAGE"
+directory:
+!if directory > $9f00 { !error "No space for directory" }

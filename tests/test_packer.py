@@ -92,7 +92,10 @@ class Packer(unittest.TestCase):
         _, t, c = self.pack("channels")
         self.assertEqual(t.read_bytes()[64:66], b"\x01\x81")
         self.assertEqual(t.read_bytes()[96:], b"12345678")
-        self.assertIn(b"T64REL01\x04", c.read_bytes())
+        rom = c.read_bytes()[80:80+8192]
+        self.assertEqual(rom[2040:2048], b"MDX1PAGE")
+        self.assertEqual(rom[2048+24+17], 4)
+        self.assertNotIn(b"C64S tape image file", rom)
         self.assertIn(b'"DB"', c.read_bytes())
 
     def test_bad_record(self):
@@ -106,9 +109,9 @@ class Packer(unittest.TestCase):
         self.assertEqual(tape.read_bytes()[66:70], bytes.fromhex("00c000c8"))
 
     def test_directory_limit(self):
-        for i in range(175):
+        for i in range(255):
             self.add(f"{i}.prg")
-        with self.assertRaisesRegex(ValueError, "maximum 174"):
+        with self.assertRaisesRegex(ValueError, "254"):
             self.pack("channels")
 
     def test_cartridge_limit(self):
@@ -119,3 +122,70 @@ class Packer(unittest.TestCase):
         self.add(data=b"\xfe\xffAB")
         _, t, _ = self.pack()
         self.assertEqual(t.read_bytes()[66:70], b"\xfe\xff\0\0")
+
+
+    def test_native_index(self):
+        self.add("!2000.prg", b"\x00\x20" + bytes(range(256))*35 + b"END")
+        self.add("MORE.seq", b"XY"*161)
+        self.add("DATA.8.rel", b"12345678"*257)
+        for profile in tc.CHANNELS:
+            files, _, crt = self.pack(profile, force=True)
+            data = crt.read_bytes()
+            rom = b"".join(data[p+16:p+8208] for p in range(64, len(data), 8208))
+            self.assertEqual(rom[2048:2051], b"\x04\x00\x20")
+            for i, f in enumerate(files, 1):
+                name, typ, rec, addr, size, bank, page = tc.INDEX.unpack_from(rom, 2048+i*24)
+                self.assertEqual(name.rstrip(), f.name)
+                self.assertEqual((typ, rec, addr, size),
+                                 (254 if f.prg else 0, f.record, f.start, len(f.data)))
+                self.assertTrue(128 <= page < 160)
+                location = 8192*bank + (page-128)*256
+                self.assertEqual(rom[location:location+size], f.data)
+
+    def disk(self, ext):
+        # Linked directory, a PRG and a REL payload spanning two nonadjacent sectors.
+        raw = bytearray(174848 if ext == "d64" else 819200)
+        directory = 358 if ext == "d64" else 1563
+        t = 18 if ext == "d64" else 40
+        sector = 1 if ext == "d64" else 3
+        def put(index, content):
+            raw[index*256:index*256+len(content)] = content
+        put(directory, bytes([t, sector+1, 0x82, 1, 0]) + b"DEMO".ljust(16, b"\xa0"))
+        put(directory+1, bytes([0, 255, 0xc4, 1, 2]) + b"DATA".ljust(16, b"\xa0") +
+            bytes([1, 9, 8]))
+        put(0, b"\x00\x06\x01\x08ABC")
+        put(2, bytes([1, 5]) + bytes(range(254)))
+        put(5, b"\x00\x03\xfe\xff")
+        put(9, b"INDEX IS NOT PAYLOAD")
+        path = self.root.with_suffix("." + ext)
+        path.write_bytes(raw)
+        return path
+
+    def test_disk_import(self):
+        for ext in ("d64", "d81"):
+            disk = self.disk(ext)
+            files, tape, _ = tc.build(disk, self.root, "channels-fast", force=True)
+            self.assertEqual(files[0], tc.File(b"DATA", 0, bytes(range(256)), False, 8))
+            self.assertEqual(files[1], tc.File(b"DEMO", 2049, b"ABC"))
+            self.assertNotIn(b"INDEX IS NOT PAYLOAD", tape.read_bytes())
+
+    def test_disk_corruption(self):
+        for ext in ("d64", "d81"):
+            disk = self.disk(ext)
+            orig = disk.read_bytes()
+            for link in (b"\x01\x02", b"\xff\x01", b"\x01\x00", b"\x00\x00"):
+                disk.write_bytes(orig[:512] + link + orig[514:])
+                with self.assertRaises(ValueError):
+                    tc.collect(disk, "channels")
+            disk.write_bytes(orig[:-1])
+            with self.assertRaisesRegex(ValueError, "geometry"):
+                tc.collect(disk, "channels")
+
+    def test_disk_error_map(self):
+        disk = self.disk("d64")
+        data = disk.read_bytes()
+        disk.write_bytes(data + b"\x01"*683)
+        self.assertEqual(len(tc.collect(disk, "channels")), 2)
+        disk.write_bytes(data + b"\x02" + b"\x01"*682)
+        with self.assertRaisesRegex(ValueError, "disk error"):
+            tc.collect(disk, "channels")

@@ -10,9 +10,11 @@ With Python 3.10+ you can build both files from a directory without cartconv.
 
 ```sh
 python tools/t64cart.py "My Game"
+python tools/t64cart.py "Database.d64" --profile channels
+python tools/t64cart.py "Database.d81" --profile channels-fast
 ```
 
-This writes **My Game.t64** and **My Game.crt** next to the directory. Read [the packer guide](docs/packer.md) for filename validation and profiles. The separate [experimental channels build](docs/channels.md) adds device-8 streams, a linked directory and read-only REL positioning. Use `--profile channels` when packaging its files.
+Each command writes a T64 export and a CRT beside its input. Read [the packer guide](docs/packer.md) for filename validation and profiles. The separate [experimental channels build](docs/channels.md) adds device-8 streams, a linked directory and read-only REL positioning. Both channel builds use a 2 KiB ROM prefix, a native page-aligned directory format and 192 bytes in the cassette buffer. Choose `channels-fast` for accelerated C128 LOAD.
 
 ### Starting with an existing T64
 
@@ -52,7 +54,7 @@ Only bank 0 starts automatically. For a compilation cartridge, place one selecte
 - Programs must use the KERNAL LOAD vector and leave the resident code intact. Custom disk protocols and byte-oriented file access bypass the loader.
 - **SAVE acknowledges success without storing data.** VERIFY returns an error. Use emulator snapshots if you need to preserve progress.
 - Check every destination and file range before packaging. The directory must fit in the first loader bank. The combined cartridge has a 1 MiB maximum.
-- [VICE 3.10 tests](docs/vice-results.md) covered the four bank-zero V6 builds and the channel prototype on PAL and NTSC. The C128 fast profile measured about 1.92× the standard transfer rate. Physical hardware remains untested.
+- [VICE 3.10 tests](docs/vice-results.md) covered the four bank-zero V6 builds and both native channel profiles on PAL and NTSC. The C128 fast profile measured about 1.92× the standard transfer rate. Physical hardware remains untested.
 
 ## Build and test
 

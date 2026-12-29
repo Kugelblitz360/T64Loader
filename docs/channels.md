@@ -1,6 +1,6 @@
 # Experimental read-only channels for device 8
 
-Use the [packer](packer.md) with `--profile channels`. This is a separate build, not a change to the ten released V6 binaries. It installs KERNAL-level file operations on a stock C64 ROM. It does not emulate a drive CPU, a DOS filesystem, IEC bus timing or custom fastloaders.
+Use the [packer](packer.md) with `--profile channels` or `--profile channels-fast`. This is a separate build, not a change to the ten released V6 binaries. It installs KERNAL-level file operations on a stock C64 ROM. It does not emulate a drive CPU, a DOS filesystem, IEC bus timing or custom fastloaders.
 
 ## Working examples
 
@@ -45,8 +45,26 @@ The loader uses **192 of the cassette buffer's 196 bytes**. The former $C000–$
 
 The return address of each RAM entry stub selects a handler in bank 0. ROM handles the name search, directory interpretation, channel selection, REL positioning, errors and LOAD scheduling. The RAM routines briefly unmap the cartridge for a caller's filename, switch to another bank for a byte or page, then restore bank 0. On CHKIN or an active seek, ROM rebuilds the selected stream's cache. The high address lives in the RAM fetch instruction. Closing a file moves the last file's four bytes with the KERNAL table entry.
 
-The 2,560-byte prefix ends with a metadata page containing a signature, record lengths and a synthetic catalogue entry. The T64 header starts at $8A00. The directory at $8A40 holds 174 entries before reaching $A000. The linked BASIC catalogue follows the T64 data in the CRT. The independent tape has no artificial entries.
+## Native cartridge layout
 
-The loader assumes stock ROMs, uses self-modifying code and cannot be re-entered. Do not use the cassette buffer for other purposes or call these hooks from interrupt handlers. Code that bypasses the KERNAL and operates the IEC pins directly still bypasses this implementation. The channels profile uses the normal clock on both machines.
+The PC builder resolves the autostart address, builds the linked BASIC catalogue and converts every source offset to a physical Magic Desk bank and a CPU-visible page. Both variants use a 2,048-byte prefix, ending with the eight-byte signature `MDX1PAGE`. The first directory entry is at $8800 in bank zero. A 24-byte entry has these fields.
 
-Build the standalone [ACME source](../src/channels.asm) with `node tools/channels.mjs --check`. Use the matching packer to populate the metadata. Existing CRTs retain their embedded loader and must be rebuilt from the original directory to free the old RAM. See [the VICE report](vice-results.md).
+| Offset | Bytes | Meaning |
+|---:|---:|---|
+| 0 | 16 | Uppercase PETSCII name, space padded |
+| 16 | 1 | Initial low cursor byte, $FE for PRG with two load-address bytes, zero for streams |
+| 17 | 1 | REL record size, zero otherwise |
+| 18 | 2 | Little-endian PRG load address |
+| 20 | 2 | Little-endian payload length excluding the PRG header |
+| 22 | 1 | Physical bank number 0–127 |
+| 23 | 1 | Source page $80–$9F, low address always zero |
+
+Slot zero is the virtual directory PRG. Its name field holds the first unused slot number at byte zero and an optional little-endian autostart PC at bytes one and two. Slots 1–254 hold user files. The index must fit in bank zero. The builder can put payloads into the unused end of that bank. It aligns each payload to 256 bytes and puts the file that would waste the most trailing space last. Gaps cost up to 255 bytes per file. This trades cartridge storage for simpler addressing and a shorter inner copy loop.
+
+The LOAD loop uses absolute indexed reads and writes. X counts bytes, with zero meaning 256, while Y starts at zero on each page. The KERNAL stream paths keep their four-byte cursor state per logical file. No T64 header, DOS sector traversal, REL side-sector lookup or hexadecimal launch parser is required in the cartridge.
+
+### Optional C128 clock switch
+
+Choose `--profile channels-fast` or assemble [channels.asm](../src/channels.asm) with `-DC128_FAST=1`. The normal build defaults to zero. The fast version saves $D030 at $03F6, reusing a byte after name parsing. It sets bit zero for bulk LOAD, including autostart and catalogue loads. It restores the original register when copying completes or a bank overflow aborts a transfer. OPEN, CHRIN, GETIN and command handling do not change clock speed. The code does not blank the display. Expect possible disruption of the C128 40-column picture during an accelerated transfer.
+
+Run `node tools/channels.mjs --check` to rebuild both prefixes. Use the matching [packer](packer.md) to create the directory and payload pages. Rebuild previous cartridges from the original files. The implementation assumes stock ROMs, uses self-modifying code and cannot be re-entered. Do not reuse the cassette buffer or call these hooks from interrupt handlers. Code that bypasses the KERNAL and operates the IEC pins directly still bypasses this implementation. See [the emulator report](vice-results.md).

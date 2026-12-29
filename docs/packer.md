@@ -1,36 +1,44 @@
-# Build a T64 and Magic Desk cartridge
+# Building a Magic Desk cartridge on the PC
 
-The downloadable standalone **t64cart.py** needs only Python 3.10 or newer. From the repository, use `tools/t64cart.py` with the included bin folder. To generate a self-contained copy from source, run `python tools/standalone.py`. The output is `build/t64cart.py`.
+The standalone `t64cart-mdx.py` requires Python 3.10+ and contains all six bank-zero prefixes. Inside the source ZIP it is named `t64cart.py`. The development version at `tools/t64cart.py` reads `bin/` instead. Run `python tools/standalone.py` to regenerate the single-file distribution.
 
 ```sh
-python t64cart.py "My Game"
-python t64cart.py "My Game" --profile full --title "MY GAME" -o out/game
-python t64cart.py "Database" --profile channels -o out/database
+python t64cart-mdx.py "My Game" --profile channels
+python t64cart-mdx.py "Disk 1.d64" --profile channels-fast
+python t64cart-mdx.py "Database.d81" --title "MY DATABASE" -o out/database
 ```
 
-The first example creates **My Game.t64** and **My Game.crt** next to the input folder. The output option accepts a path stem without the suffix. Existing files are protected unless you pass `--force`. The tool validates inputs, writes and reads back the T64, then builds a standalone bank-zero CRT. You may attach the CRT directly to VICE.
+The program creates a separate **.t64** and **.crt** beside the input or at the selected output stem. It checks both paths before writing. Use `--force` to replace existing regular output files. The tool uses only the Python standard library. VICE and ACME are needed only to rerun emulator tests or build new loader binaries.
 
-| Profile | Prefix | Slots | Purpose |
+| Profile | Prefix | User files | Use |
 |---|---:|---:|---|
-| compact (default) | 512 | 238 | Stock startup, file address, protected low memory |
-| standard | 768 | 230 | V6 source defaults |
-| fast | 768 | 230 | Standard with C128 acceleration |
-| full | 768 | 230 | Secondary addresses, directory, color RAM, flicker, C128 speed |
-| channels | 2,560 | 174 | ROM-based device-8 streams and read-only relative access |
+| compact | 512 B | 238 | Folder default, V6 PRGs |
+| standard | 768 B | 230 | Original V6 settings |
+| fast | 768 B | 230 | V6 with accelerated C128 LOAD |
+| full | 768 B | 230 | V6 directory display, secondary address, color RAM, flicker, C128 acceleration |
+| channels | 2,048 B | 254 | Disk-image default, native index and device-8 streams |
+| channels-fast | 2,048 B | 254 | Same extended loader with temporary C128 acceleration for LOAD |
 
-## Inputs
+The extended builds are separate experiments. Their CRTs contain an [MDX1PAGE index](channels.md) and aligned payloads. The independent T64 is an interchange export. Concatenating that T64 with an extended prefix will not produce a working cartridge. The four original V6 profiles still use a T64 inside the ROM.
 
-- The scan is nonrecursive. Only .prg, .seq and .rel extensions are recognized, case-insensitively. Other files are ignored. SEQ and REL require the channels profile.
-- Each PRG starts with a two-byte little-endian load address. At least two payload bytes must follow. The packer rejects loads below $0400 and addresses that wrap beyond $10000. The channels profile now permits programs across the entire $C000–$C7FF region. Keep $033C–$03FB available while using the channel hooks.
-- Use 1–16 characters after stripping the extension and any REL size suffix. Lowercase ASCII is converted to uppercase. Allowed characters are letters, digits, internal spaces and the punctuation in `!#%&'()+./;= @-`. This conservative portable subset deliberately excludes wildcard, quote, colon, comma, control and ambiguous PETSCII characters. No silent truncation. Duplicate normalized names are errors.
-- At most one PRG may start with !HHHH, for example !1000.prg. HHHH is a hexadecimal entry address inside that payload. It sorts first. Other files sort by the PETSCII bytes of their normalized names, shorter prefixes first.
-- SEQ files contain exact bytes without a header. Supply PETSCII and carriage returns yourself. A file named PEOPLE.80.rel contains concatenated, already padded 80-byte records and is opened as PEOPLE. Record lengths are 1–254. No partial final record, side sectors or native disk header.
-- All payloads must have at least two bytes. A SEQ or REL payload can contain at most 65,535 bytes. The entire image including metadata must fit in 128 banks. Never package untrusted machine code.
+## Reading disks
 
-## Format choices
+The reader follows the directory starting at 18/1 for D64 or 40/3 for D81. It supports 35–42 track D64s and 80 track D81s, including optional per-sector error tables. It follows linked data sectors in DOS order, even when fragmented. Every nonfinal data sector contributes 254 bytes. The last sector's second link byte determines the end of data. Locked but closed files are accepted.
 
-The [VICE manual, section 17.2](https://vice-emu.sourceforge.io/vice_17.html) describes the tape header and file records. The packer emits a 64-byte header with the C64S signature, version $0101, equal allocated and used counts, zeroed reserved bytes and a 24-byte space-padded title. Each 32-byte record is type 1, with CBM type $82 or $81, an exclusive end address, a 32-bit file-relative payload offset and a space-padded name. All multibyte T64 fields are little-endian. There are no free slots. A PRG ending exactly at $10000 stores zero as the end word for V6. Older tools can differ on that edge. Above 63 entries the tool warns about the original C64S limit.
+- PRG files supply their own two-byte load address. SEQ files supply a raw byte stream.
+- REL files supply the record length from directory offset $17. The normal data chain supplies records in logical order. The builder excludes side sectors and super side sectors, which are indexes for the drive. It keeps whole records, including DOS preallocation and padding. It does not repair broken chains from the side-sector index.
+- Deleted entries are skipped. The packer rejects loops, shared data sectors, invalid addresses, sectors with reported errors, unclosed files, unsupported types and partial records. It does not recursively import partitions, emulate disk protection, extract custom sector formats or translate drive code.
+- The limit per SEQ or REL stream is 65,535 bytes. Records are 1–254 bytes long. A full-size D81 can exceed the 254-file limit even when its data fits. The entire cartridge must fit in 128 banks, including alignment, the catalogue and the index.
+- Disk names are normalized to the same portable character set as folder inputs. Names are sorted for prefix lookup. There is no guess at a disk's boot program. Use `LOAD "NAME",8,1` or name the intended first PRG with an explicit !HHHH entry point.
 
-T64 lacks a standard REL record-length field. The independent tape stores those bytes as SEQ. Record lengths live only in the channels cartridge. Rebuilding the cartridge by concatenating that tape to an unpatched channels binary loses the index and catalogue. Keep the original .rel files.
+## Reading folders
 
-The CRT uses the [VICE cartridge format](https://vice-emu.sourceforge.io/vice_17.html) with hardware ID 19, 8 KiB ROM packets at $8000 and big-endian metadata. The packer pads with $FF to a power of two from 64 KiB to 1 MiB. It does not need cartconv.
+The scan is nonrecursive. Only .prg, .seq and .rel extensions are recognized, case-insensitively. SEQ and REL require one of the two channels profiles. Files called PEOPLE.80.rel are opened as PEOPLE, with fixed 80-byte records. No record header or side sectors belong in a folder input. Supply PETSCII bytes and line endings for SEQ files.
+
+Use names of 1–16 characters excluding the suffix. Lowercase ASCII is converted to uppercase. Internal spaces and the punctuation in `!#%&'()+./;= @-` are accepted. Reserved characters, outer spaces, control characters, silent truncation and duplicates after normalization are rejected. The optional !HHHH prefix is reserved for one autostart PRG with a hexadecimal entry address inside its payload. Each payload needs at least two bytes. PRGs below $0400 and address ranges extending past $10000 are rejected. Protect the resident cassette buffer during program execution as well.
+
+## Interchange formats
+
+The [VICE manual](https://vice-emu.sourceforge.io/vice_17.html) describes T64 in §17.2, D64 in §17.5, D81 in §17.8 and the CRT packet format. The T64 uses the C64S signature, version $0101, a 64-byte header and packed 32-byte type-1 entries. Fields are little endian, names and the title use space padding, and PRG load addresses are stored in the entries. An exclusive end at $10000 is encoded as zero. Above 63 entries the tool warns about the old C64S limit.
+
+T64 has no standard record-length field. The independent tape exports REL bytes as SEQ, so retain the original disk or .rel files. The extended CRT preserves the record lengths. The Magic Desk CRT uses ID 19, big-endian metadata and 8 KiB ROM packets at $8000. Unused bytes are $FF, padded to a power of two between 64 KiB and 1 MiB.
