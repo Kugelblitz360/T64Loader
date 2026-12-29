@@ -1,6 +1,6 @@
 # T64Loader V6
 
-The package contains four 512-byte and six 768-byte cartridge prefixes. No PRG address or T64 is included. T64Loader_V6.bin uses the source defaults. T64Loader_V6_C128.bin changes only C128_FAST to 1.
+The original V6 package contains four 512-byte and six 768-byte cartridge prefixes. No PRG address or T64 is included. T64Loader_V6.bin uses the source defaults. T64Loader_V6_C128.bin changes only C128_FAST to 1.
 
 ## 512-byte builds
 
@@ -32,7 +32,7 @@ Choose the binary matching the physical start of your loader. Each is an indepen
 
 To reproduce the full builds, start with T64Loader_V6.asm, set COMPILEFORBANK to the indicated bank and set ENABLEDIRECTORY, COLORRAMFIX, FLICKER, SECOND_ADDR and C128_FAST to 1. Set LOAD_UNDER_0400 to 0 for low-memory protection. Keep ENABLEAUTOSTART, ALT_CRT_INIT and ZP_END_ADDRESS at 1. Keep both IRQ overrides at 0 to restore the caller's interrupt state. RAMSTART remains $033C.
 
-ACME assembled all four prefixes. Each passed 98 synthetic instruction tests at its own bank, including bank crossings, clock restoration and the end of bank 127. Physical hardware and VICE remain untested.
+ACME assembled all four prefixes. Each passed 98 synthetic instruction tests at its own bank, including bank crossings, clock restoration and the end of bank 127. The bank-zero build was also tested in VICE.
 
 ## Build and package
 
@@ -72,6 +72,6 @@ Use valid PRG entries. The directory must fit in the loader bank, at most 230 sl
 
 The WebAssembly build of ACME assembled all 2,048 Boolean switch combinations at bank 8 with RAMSTART=$033C, the two original bank-0 binaries, and a relocation example at $C000 in bank 127. Assembly-time guards check the prefix size, bank number, installer length and default cassette-buffer allocation.
 
-The repository test suite runs 972 synthetic cases across the ten binaries. They covered address relocation, deleted slots, names, errors, clock restoration, bank boundaries, color RAM mapping, a directory output stub, and sequences of autostart, SAVE, miss and empty-name LOAD. The harness models the relevant instructions, bank latch and registers. It does not run the complete KERNAL reset, emulate VIC timing or verify real display output. VICE and physical C64/C128 tests remain outstanding.
+The repository test suite runs 972 synthetic cases across the ten binaries. They covered address relocation, deleted slots, names, errors, clock restoration, bank boundaries, color RAM mapping, a directory output stub, and sequences of autostart, SAVE, miss and empty-name LOAD. The harness models the relevant instructions, bank latch and registers. It does not run the complete KERNAL reset, emulate VIC timing or verify real display output. See the [VICE report](vice-results.md) for the bank-zero emulator tests. Physical hardware remains untested.
 
 [Original loader documentation](https://www.dreisechzig.net/t64.html) · [C64 ROM listing](https://www.pagetable.com/c64ref/c64disasm/) · [C128 Programmer’s Reference Guide](https://www.pagetable.com/docs/Commodore%20128%20Programmer%27s%20Reference%20Guide.pdf#page=599)

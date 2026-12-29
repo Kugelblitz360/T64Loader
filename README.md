@@ -6,6 +6,16 @@ Turn a multi-file T64 tape image into a Magic Desk cartridge for the Commodore 6
 
 ## Make a cartridge
 
+With Python 3.10+ you can build both files from a directory without cartconv.
+
+```sh
+python tools/t64cart.py "My Game"
+```
+
+This writes **My Game.t64** and **My Game.crt** next to the directory. Read [the packer guide](docs/packer.md) for filename validation and profiles. The separate [experimental channels build](docs/channels.md) adds device-8 streams, a linked directory and read-only REL positioning. Use `--profile channels` when packaging its files.
+
+### Starting with an existing T64
+
 Use a trusted T64 with valid PRG entries and [VICE](https://vice-emu.sourceforge.io/)'s `cartconv` on your PATH. Run these commands from the repository root. Supply your own `game.t64`.
 
 **Windows Command Prompt**
@@ -42,7 +52,7 @@ Only bank 0 starts automatically. For a compilation cartridge, place one selecte
 - Programs must use the KERNAL LOAD vector and leave the resident code intact. Custom disk protocols and byte-oriented file access bypass the loader.
 - **SAVE acknowledges success without storing data.** VERIFY returns an error. Use emulator snapshots if you need to preserve progress.
 - Check every destination and file range before packaging. The directory must fit in the first loader bank. The combined cartridge has a 1 MiB maximum.
-- Synthetic tests cover the machine code. Complete ROM startup, VIC timing and physical hardware operation still need verification.
+- [VICE 3.10 tests](docs/vice-results.md) covered the four bank-zero V6 builds and the channel prototype on PAL and NTSC. The C128 fast profile measured about 1.92× the standard transfer rate. Physical hardware remains untested.
 
 ## Build and test
 

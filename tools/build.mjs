@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process'
+import { assemble } from './assemble.mjs'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { profiles } from './profiles.mjs'
@@ -6,22 +6,6 @@ import { profiles } from './profiles.mjs'
 process.chdir(fileURLToPath(new URL('../', import.meta.url)))
 const source = readFileSync('src/T64Loader_V6.asm', 'utf8')
 mkdirSync('build', { recursive: true })
-
-// ACME on PATH is the default. An optional local WASI build also works.
-async function assemble(args) {
-  if (!process.env.ACME_WASM) {
-    execFileSync(process.env.ACME || 'acme', args, { cwd: 'build', stdio: 'inherit' })
-    return
-  }
-  const { WASI } = await import('node:wasi')
-  const wasi = new WASI({
-    version: 'preview1', args: ['acme', ...args],
-    preopens: { '.': process.cwd() + '/build' }, returnOnExit: true,
-  })
-  const { instance } = await WebAssembly.instantiate(
-    readFileSync(process.env.ACME_WASM), wasi.getImportObject())
-  if (wasi.start(instance)) throw new Error('ACME failed')
-}
 
 for (const { name, size, options } of profiles) {
   let text = source

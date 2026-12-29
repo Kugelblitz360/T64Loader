@@ -18,5 +18,9 @@ jobs:
         run: node tools/build.mjs --check
       - name: Run synthetic LOAD tests
         run: node tests/loader.mjs
+      - name: Verify experimental channel build
+        run: node tools/channels.mjs --check
+      - name: Check directory packer
+        run: python3 -m unittest discover -s tests -p 'test_*.py'
       - name: Verify published checksums
         run: sha256sum --check SHA256SUMS
