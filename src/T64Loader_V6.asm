@@ -86,6 +86,7 @@ COLDSTART:
     jsr $e3bf
     jsr COPYLOADER
 !if ENABLEAUTOSTART {
+autoCheck:
     lda DIR
     beq basic
     lda DIR+$10

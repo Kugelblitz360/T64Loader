@@ -14,7 +14,7 @@ python tools/t64cart.py "Database.d64" --profile channels
 python tools/t64cart.py "Database.d81" --profile channels-fast
 ```
 
-Each command writes a T64 export and a CRT beside its input. Read [the packer guide](docs/packer.md) for filename validation and profiles. The separate [experimental channels build](docs/channels.md) adds device-8 streams, a linked directory and read-only REL positioning. Both channel builds use a 2 KiB ROM prefix, one shared ROM page per bank and 125 bytes in the cassette buffer with all ten slots. Optionally select `--max-channels 1` through `--max-channels 10` to reserve 85 fixed bytes plus four per slot. Choose `channels-fast` for accelerated C128 LOAD.
+Each command writes a T64 export and a CRT beside its input. Use `--format all --start-bank 0x0A --info` for a raw bank-A segment as well as a bootable CRT with a bank-zero launcher. The standalone `t64cart.py` at the root of the preview ZIP includes all templates. Read [the packer guide](docs/packer.md) for filename validation and profiles. The separate [experimental channels build](docs/channels.md) adds device-8 streams, a linked directory and read-only REL positioning. Both default channel builds use a 2 KiB ROM prefix, one shared ROM page per bank and 125 bytes in the cassette buffer with all ten slots. Optionally select `--max-channels 1` through `--max-channels 10` to reserve 85 fixed bytes plus four per slot. Choose `channels-fast` for accelerated C128 LOAD.
 
 ### Starting with an existing T64
 
@@ -62,10 +62,11 @@ Install [ACME](https://sourceforge.net/projects/acme-crossass/) and Node.js 22 o
 
 ```sh
 node tools/build.mjs --check
+node tools/templates.mjs --check
 node tests/loader.mjs
 ```
 
-The first command assembles all ten [profiles](tools/profiles.mjs) into `build/` and checks each against `bin/`. The second runs the bundled instruction harness against `bin/`. See [Contributing](CONTRIBUTING.md) for custom builds and test coverage.
+The first command assembles all ten [profiles](tools/profiles.mjs) into `build/` and checks each against `bin/`. The second verifies patchable templates. The last runs the bundled instruction harness against `bin/`. See [Contributing](CONTRIBUTING.md) for custom builds and test coverage.
 
 ## Credits and license
 

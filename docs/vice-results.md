@@ -1,6 +1,6 @@
 # VICE 3.10 verification • MDX2MIR1
 
-GTK3VICE 3.10 for Windows ran the bank-zero cartridges on x64sc and x128, each in PAL and NTSC mode. Magic Desk starts x128 in C64 mode. The test runner made 168 cartridge boots including the separate gate tests and four disk-creation runs. No copyrighted game inputs or machine ROMs are included.
+GTK3VICE 3.10 for Windows ran the bank-zero cartridges on x64sc and x128, each in PAL and NTSC mode. Magic Desk starts x128 in C64 mode. The test runner made 216 cartridge boots including the separate gate and builder tests and four disk-creation runs. No copyrighted game inputs or machine ROMs are included.
 
 ## 32 KiB KERNAL LOAD
 
@@ -18,6 +18,10 @@ The extended copy loop, directory and data placement differ from V6. The differe
 The preceding MDX1PAGE benchmark took 535,906 ticks on PAL x64sc and 279,155 ticks on accelerated PAL x128. The new implementation takes about 15% fewer ticks on both. The unrolled copy loop and reduced bank switching changed together, so the timings measure their combined effect.
 
 Against the previous 157-byte mirrored build, the PAL 32 KiB LOAD took 253 additional ticks on normal x64sc and 300 more on accelerated x128. The benchmark excludes byte-at-a-time stream throughput.
+
+## Patchable builder and nonzero banks
+
+The additional 48 boots used both machines and both video standards. At banks 8, 10 and 11 the options test exercised explicit GAME:0x1003 autostart, a 24 KiB SA-zero transfer relocated to $4011, exclusive end $A011, border changes, both ends of colour RAM and clock restoration. It compared each raw segment with the corresponding CRT banks. Compact and accelerated MDX also started a one-bank program in physical bank 127. Bank 10 ran 32 KiB transfers with the four compact, full and MDX defaults, plus three-slot MDX stream and REL reads with both clock profiles. These are representative boot tests. The template checks separately compare patched output to ACME and verify the resident size.
 
 ## Register and memory checks
 
@@ -39,7 +43,10 @@ Install Python 3.10+, Node 22+, ACME and VICE with x64sc, x128, c1541 and the st
 ```sh
 node tools/build.mjs --check
 node tools/channels.mjs --check
+node tools/templates.mjs --check
 node tests/vice/assemble.mjs
+python tests/vice/options.py /path/to/vice/bin
+python tests/vice/options.py /path/to/vice/bin --ntsc
 python tests/vice/run.py /path/to/vice/bin
 python tests/vice/run.py /path/to/vice/bin --ntsc
 python tests/vice/gate.py /path/to/vice/bin

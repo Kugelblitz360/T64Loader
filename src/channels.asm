@@ -5,6 +5,13 @@
 !ifndef MAX_CHANNELS { MAX_CHANNELS = 10 }
 !if MAX_CHANNELS < 1 { !error "Need at least one channel" }
 !if MAX_CHANNELS > 10 { !error "KERNAL supports ten channels" }
+!ifndef COMPILEFORBANK { COMPILEFORBANK = 0 }
+!ifndef COLORRAMFIX { COLORRAMFIX = 0 }
+!ifndef FLICKER { FLICKER = 0 }
+!ifndef SECOND_ADDR { SECOND_ADDR = 0 }
+!ifndef ENABLEDIRECTORY { ENABLEDIRECTORY = 1 }
+!if COMPILEFORBANK < 0 { !error "Negative bank" }
+!if COMPILEFORBANK > 127 { !error "Invalid bank" }
 lat=$0259
 fat=$0263
 sat=$026d
@@ -23,12 +30,16 @@ sourcePage=23
     !byte $c3,$c2,$cd,$38,$30
 
 ; Every bank starts with this page. Never fetch bank-specific instructions
-; until the bank-zero selection is complete and I/O is visible again.
+; until the home-bank selection is complete and I/O is visible again.
 copy:
     lda bank
 selectBank:
     sta $de00
+!if COLORRAMFIX {
+    lda tempL
+} else {
     lda #$33
+}
     sta $01
 nextPage:
     cpx #0
@@ -54,6 +65,7 @@ advance:
     sta ptr+1
     lda #$37
     sta $01
+!if FLICKER { inc $d020 }
     inc bank
     lda bank
     bpl selectBank
@@ -69,7 +81,7 @@ copied:
 home:
     lda #$37
     sta $01
-    lda #0
+    lda #COMPILEFORBANK
     sta $de00
     rts
 
@@ -149,7 +161,7 @@ gate:
     pha
     lda #$37
     sta $01
-    lda #0
+    lda #COMPILEFORBANK
     sta $de00
     jmp enter
 leave:
@@ -170,7 +182,7 @@ vSave:
 readHidden:
     sta $de00
     lda ($bb),y
-    stx $de00                  ; X=0
+    stx $de00                  ; X=home bank
     rts
 codeEnd:
 ; No nested calls. While ROM is active the entry gate doubles as scratch.
@@ -237,6 +249,10 @@ cold:
     sta action+1
     lda #0
     sta $b7
+!if SECOND_ADDR {
+    ldx #1
+    stx $b9
+}
     sta savedA+1
     jsr load
     bcs basic
@@ -556,7 +572,14 @@ clearOut:
 ; under $8000-$9fff. OPEN compares padded names. LOAD keeps V6 prefix matching.
 getName:
     lda #$80
+!if COMPILEFORBANK {
+    ldx #COMPILEFORBANK
+    jsr readHidden
+    ldx #0
+    rts
+} else {
     jmp readHidden
+}
 lookup:
     ldx #0
     ldy #0
@@ -638,11 +661,14 @@ scan:
     bne normalScan
     ldy first
     jsr getName
+!if ENABLEDIRECTORY {
     cmp #$24
     bne +
     stx offset
     jmp point
-+   cmp #$2a
++
+}
+    cmp #$2a
     bne normalScan
     stx nameLen
 normalScan:
@@ -739,11 +765,22 @@ load:
     pha
     lda $ad
     pha
+!if SECOND_ADDR {
+    lda $b9
+    bne absolute
+    lda $c3
+    sta $ac
+    lda $c4
+    ldy #startAddr+1
+    jmp checkDest
+absolute:
+}
     ldy #startAddr
     lda (ptr),y
     sta $ac
     iny
     lda (ptr),y
+checkDest:
     cmp #4
     bcc unwindFail
     sta $ad
@@ -758,6 +795,12 @@ load:
     lda (ptr),y
     tax
     adc $ad
+!if SECOND_ADDR {
+    bcc validEnd
+    ora oldL
+    bne unwindFail
+validEnd:
+}
     sta oldH
     sta savedY
     iny
@@ -769,6 +812,9 @@ load:
     sta ptr+1
     ldy #0
     sty ptr
+!if COLORRAMFIX {
+    jsr mapColor
+}
 !if C128_FAST {
     lda $d030
     sta oldClock
@@ -788,10 +834,37 @@ unwind:
     sta $ad
     pla
     sta $ac
+!if SECOND_ADDR {
+    bcc +
+    jmp loadFail
++
+} else {
     bcs loadFail
+}
     lda #0
     rts
 
+!if COLORRAMFIX {
+mapColor:
+    lda #$33
+    sta tempL
+    lda $ad
+    cmp #$d8
+    bcc normalMap
+    cmp #$dc
+    bcs normalMap
+    lda oldL
+    cmp #1
+    lda oldH
+    adc #0
+    beq normalMap
+    cmp #$dd
+    bcs normalMap
+    lda #$37
+    sta tempL
+normalMap:
+    rts
+}
 ; Translate once per CHKIN or active-channel seek. Only the selected
 ; stream has a cached bank and byte count. All ten positions stay independent.
 prime:

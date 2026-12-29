@@ -73,17 +73,17 @@ Count simultaneous KERNAL file-table entries, including the command channel, rep
 
 ### Why one shared page
 
-Magic Desk switches the whole $8000–$9FFF window through $DE00. See [VICE manual §17.14.3.20](https://vice-emu.sourceforge.io/vice_17.html). In this design the builder repeats $8000–$80FF at exactly the same address in every bank. Code can therefore continue executing after changing banks. Bank zero alone contains the full installer, directory, handlers and RAM image. Only enter the reset and install vectors with bank zero selected.
+Magic Desk switches the whole $8000–$9FFF window through $DE00. See [VICE manual §17.14.3.20](https://vice-emu.sourceforge.io/vice_17.html). In this design the builder repeats $8000–$80FF at exactly the same address in every bank. Code can therefore continue executing after changing banks. The selected start bank alone contains the full installer, directory, handlers and RAM image. Only enter the reset and install vectors with the start bank selected.
 
-* LOAD selects the starting bank, changes banks only after $9FFF when data remains, then restores bank zero once. A 32 KiB transfer in the timing fixture spans five banks. Counting instructions on that path gives six $DE00 stores versus 256 in MDX1PAGE, excluding entry, filename access and exit. Some stores reselect the same bank.
-* A stream read prepares the cursor, selects its data bank and returns via the shared ROM epilogue directly to the RAM exit. That drops one $DE00 write per data byte, from four to three including entry and exit. Each KERNAL call still starts in bank zero and returns with the cartridge disabled.
+* LOAD selects the starting bank, changes banks only after $9FFF when data remains, then restores the start bank once. A 32 KiB transfer in the timing fixture spans five banks. Counting instructions on that path gives six $DE00 stores versus 256 in MDX1PAGE, excluding entry, filename access and exit. Some stores reselect the same bank.
+* A stream read prepares the cursor, selects its data bank and returns via the shared ROM epilogue directly to the RAM exit. That drops one $DE00 write per data byte, from four to three including entry and exit. Each KERNAL call still starts in the selected home bank and returns with the cartridge disabled.
 * Two more mirrored pages would cost another 512 bytes per subsequent bank without removing any of the remaining entry, exit or hidden-filename code. Those paths must work while cartridge ROM is absent. The compact error strings share a suffix so the stream page can occupy the former status ID byte.
 
 Each additional bank supplies 31 pages ($8100–$9FFF), or 7,936 bytes. The mirror costs 256 × (banks − 1) bytes relative to MDX1PAGE, including 1,792 bytes on 64 KiB and 32,512 bytes on 1 MiB. A single 60 KiB SEQ named A with title TEST takes 63,820 bytes before padding in MDX1PAGE and 65,868 in MDX2MIR1, so that CRT grows from 64 to 128 KiB of ROM. Keep the earlier builder for capacity-sensitive projects. Rebuild from source files or disk images when switching formats.
 
 ## Native cartridge layout
 
-The PC builder resolves the autostart address, builds the linked BASIC catalogue and converts every source offset to a physical Magic Desk bank and a CPU-visible page. Both variants use a 2,048-byte prefix, ending with the eight-byte signature `MDX2MIR1`. The first directory entry is at $8800 in bank zero. A 24-byte entry has these fields.
+The PC builder resolves the autostart address, builds the linked BASIC catalogue and converts every source offset to a physical Magic Desk bank and a CPU-visible page. Both default variants use a 2,048-byte prefix, ending with the eight-byte signature `MDX2MIR1`. The first directory entry is at $8800 in the starting bank, or $8900 with a 2,304-byte custom prefix. A 24-byte entry has these fields.
 
 | Offset | Bytes | Meaning |
 |---:|---:|---|
@@ -95,7 +95,7 @@ The PC builder resolves the autostart address, builds the linked BASIC catalogue
 | 22 | 1 | Physical bank number 0–127 |
 | 23 | 1 | Source page $81–$9F, low address always zero |
 
-Slot zero is the virtual directory PRG. Its name field holds the first unused slot number at byte zero and an optional little-endian autostart PC at bytes one and two. Slots 1–254 hold user files. The index must fit in bank zero. The builder can put payloads into the unused end of that bank. It aligns each payload to 256 bytes and puts the file that would waste the most trailing space last. Gaps cost up to 255 bytes per file. This trades cartridge storage for simpler addressing and a shorter inner copy loop.
+Slot zero is the virtual directory PRG. Its name field holds the first unused slot number at byte zero and an optional little-endian autostart PC at bytes one and two. Slots 1–254 hold user files (1–244 for the larger prefix). The index must fit in the starting bank. The builder can put payloads into the unused end of that bank. It aligns each payload to 256 bytes and puts the file that would waste the most trailing space last. Gaps cost up to 255 bytes per file. This trades cartridge storage for simpler addressing and a shorter inner copy loop.
 
 LOAD saves $AC/$AD on the stack, uses them for the destination and $AE/$AF for the source, then restores $AC/$AD. The four-way unrolled indirect-indexed loop copies whole pages with Y wrapping and X counting pages. A separate loop handles the tail. Stream seeks divide the starting page relative to $81 plus the logical page offset by 31. The quotient advances the bank and the remainder selects the page. A ninth bit contributes eight banks and eight pages.
 

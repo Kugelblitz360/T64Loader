@@ -164,6 +164,87 @@ class Packer(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "max-channels"):
             self.pack("compact", max_channels=3, force=True)
 
+    def test_patch_equivalence(self):
+        for profile, family in (("compact","512"), ("full","Full")):
+            for n in (0,8,10,11):
+                path = tc.ROOT / "bin" / f"T64Loader_V6_{family}_Bank{n:02X}.bin"
+                self.assertEqual(tc.read_loader(profile, start_bank=n), path.read_bytes())
+        for profile, suffix in (("channels",""), ("channels-fast","_C128")):
+            self.assertEqual(tc.read_loader(profile), (tc.ROOT/"bin"/f"T64Loader_Channels{suffix}.bin").read_bytes())
+        self.assertEqual(tc.read_loader("fast", c128_fast=False),tc.read_loader("standard"))
+        self.assertEqual(tc.read_loader("channels", c128_fast=True),tc.read_loader("channels-fast"))
+
+    def test_features_and_ram(self):
+        for profile in tc.DEFAULTS:
+            for mask in range(32):
+                flags = {k: bool(mask & (1<<i)) for i,k in enumerate(tc.FEATURES)}
+                for bank in (0,1,127):
+                    loader,ram,actual = tc.configure(profile, start_bank=bank, **flags)
+                    self.assertEqual(actual,mask)
+                    if profile in tc.CHANNELS:
+                        self.assertEqual(ram,125)
+                        self.assertIn(len(loader),(2048,2304))
+                    else:
+                        self.assertLessEqual(ram,196)
+                        self.assertIn(len(loader),(512,768))
+
+    def test_bank_segment(self):
+        self.add("GAME.prg",b"\0\x10"+bytes(9000))
+        for profile in ("compact","channels-fast"):
+            _,t,c=self.pack(profile,start_bank=11,format="all",size=262144,force=True)
+            data=c.read_bytes()
+            rom=b"".join(data[i+16:i+8208] for i in range(64,len(data),8208))
+            raw=self.root.with_suffix(".bin").read_bytes()
+            self.assertEqual(len(rom),262144)
+            self.assertEqual(len(raw),16384)
+            self.assertEqual(raw,rom[11*8192:13*8192])
+            self.assertEqual(rom[25],11)
+            self.assertEqual(rom[8192:11*8192], b"\xff"*(10*8192))
+            if profile=="compact":
+                self.assertEqual(raw[512:512+t.stat().st_size],t.read_bytes())
+            else:
+                self.assertEqual(raw[:256],raw[8192:8448])
+                self.assertEqual(raw[2048+24+22],11)
+
+    def test_capacity_checks(self):
+        self.add()
+        for profile in ("full","channels"):
+            self.pack(profile,start_bank=127,format="bin",force=True)
+            for bank in (128,-1):
+                with self.assertRaises(ValueError):
+                    self.pack(profile,start_bank=bank,force=True)
+            with self.assertRaises(ValueError):
+                self.pack(profile,start_bank=8,size=65536,force=True)
+        self.add("B.prg",b"\0\x10"+bytes(8192))
+        for profile in ("full","channels"):
+            with self.assertRaises(ValueError):
+                self.pack(profile,start_bank=127,force=True)
+
+    def test_requested_formats(self):
+        self.add()
+        for fmt,exts in (("both","t64 crt"),("bin","bin"),("crt","crt"),("t64","t64"),("all","t64 crt bin")):
+            base=self.root.parent/fmt
+            tc.build(self.root,base,format=fmt)
+            for suffix in ("t64","crt","bin"):
+                self.assertEqual(base.with_suffix("."+suffix).exists(),suffix in exts.split())
+        self.assertEqual([tc.number(s) for s in ("0A","A","10","0xA","$0a")],[10]*5)
+        self.assertEqual(tc.capacity("1MiB"),1048576)
+        with self.assertRaises(ValueError):
+            tc.capacity("96K")
+
+    def test_launch_by_name(self):
+        self.add()
+        self.add("TWO.prg",b"\0\x10ABC")
+        for profile in ("standard","channels-fast"):
+            files,t,c=self.pack(profile,autostart="two.prg:0x1002",force=True)
+            self.assertEqual(files[0].name,b"TWO")
+            self.assertEqual(t.read_bytes()[80:83],b"TWO")
+            if profile=="channels-fast":
+                self.assertEqual(c.read_bytes()[80+2049:80+2051],b"\x02\x10")
+            for bad in ("NOPE","TWO:0x1003","TWO:0xFFF"):
+                with self.assertRaises(ValueError):
+                    self.pack(profile,autostart=bad,force=True)
+
     def test_mirror_capacity(self):
         loader = tc.read_loader("channels")
         for pages, banks in ((239, 8), (240, 16)):

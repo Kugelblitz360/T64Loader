@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
-"""Build a VICE T64, then a bank-zero Magic Desk cartridge. Python 3.10+."""
+"""Build T64, Magic Desk CRT and raw bank segments. Python 3.10+."""
 import argparse
+import base64
+import json
+import zlib
+from functools import lru_cache
 import os
 from pathlib import Path
 import re
@@ -10,14 +14,6 @@ import tempfile
 from dataclasses import dataclass
 
 ROOT = Path(__file__).resolve().parents[1]
-LOADERS = {
-    "compact": "T64Loader_V6_512_Bank00.bin",
-    "full": "T64Loader_V6_Full_Bank00.bin",
-    "standard": "T64Loader_V6.bin",
-    "fast": "T64Loader_V6_C128.bin",
-    "channels": "T64Loader_Channels.bin",
-    "channels-fast": "T64Loader_Channels_C128.bin",
-}
 HEADER = struct.Struct("<32sHHH2x24s")
 ENTRY = struct.Struct("<BBHH2xI4x16s")
 BANK = 8192
@@ -191,14 +187,16 @@ def catalogue(files, title):
     return bytes(data) + b"\0\0"
 
 
-def aligned_image(loader, files, title):
+def aligned_image(loader, files, title, start_bank=0, pc=None):
     """Native Magic Desk index. Slot zero is the catalogue and boot descriptor."""
-    if loader[-8:] != TAG or len(loader) != 2048:
+    if loader[-8:] != TAG or len(loader) not in (2048, 2304):
         raise ValueError("expected the matching MDX2MIR1 channel loader")
     n = len(files) + 1
     if n > 255 or len(loader) + n * INDEX.size > BANK:
         raise ValueError("maximum 254 user entries")
     launch = int(files[0].name[1:5], 16) if files[0].name.startswith(b"!") else 0
+    if pc is not None:
+        launch = pc
     directory = bytearray(n * INDEX.size)
     data = bytearray()
 
@@ -210,11 +208,11 @@ def aligned_image(loader, files, title):
         if absolute % BANK == 0:
             data.extend(loader[:256])
             absolute += 256
-        if absolute >= LIMIT:
+        if absolute + start_bank*BANK >= LIMIT:
             raise ValueError("directory, alignment and data exceed 1 MiB")
         bank, within = divmod(absolute, BANK)
         INDEX.pack_into(directory, slot*INDEX.size, f.name.ljust(16), 254 if f.prg else 0,
-                        f.record, f.start, len(f.data), bank, 0x80 + within//256)
+                        f.record, f.start, len(f.data), bank+start_bank, 0x80 + within//256)
         # No trailing mirror until another byte actually needs the next bank.
         payload = memoryview(f.data)
         while payload:
@@ -223,7 +221,7 @@ def aligned_image(loader, files, title):
             payload = payload[chunk:]
             if payload:
                 absolute += chunk + 256
-                if absolute >= LIMIT:
+                if absolute + start_bank*BANK >= LIMIT:
                     raise ValueError("directory, alignment and data exceed 1 MiB")
                 data.extend(loader[:256])
 
@@ -238,21 +236,38 @@ def aligned_image(loader, files, title):
     return bytes(directory + data)
 
 
-def cartridge(prefix, image):
-    # Magic Desk hardware ID 19. Big-endian CRT fields, 8 KiB ROM chips.
+def rom_segment(prefix, image):
     data = prefix + image
     if len(data) > LIMIT:
         raise ValueError("combined data exceeds 1 MiB")
-    size = max(65536, 1 << (len(data)-1).bit_length())
+    return data.ljust((len(data)+BANK-1)//BANK*BANK, b"\xff")
+
+
+def launcher(bank):
+    # Both vectors start the chosen cold entry. Switch from the future loader area at $033C, then JMP ($8000).
+    header = struct.pack("<HH5s", 0x8009, 0x8009, b"\xc3\xc2\xcd80")
+    switch = bytes([0xa9, bank, 0x8d, 0, 0xde, 0x6c, 0, 0x80])
+    copy = bytes.fromhex("78 a2 07 bd 18 80 9d 3c 03 ca 10 f7 4c 3c 03")
+    return header + copy + switch
+
+
+def cartridge(prefix, image, start_bank=0, size=None):
+    segment = rom_segment(prefix, image)
+    end = start_bank*BANK + len(segment)
+    capacity = size or max(65536, 1 << (end-1).bit_length())
+    if not 0 <= start_bank <= 127 or end > capacity or capacity not in SIZES:
+        raise ValueError("cartridge exceeds selected capacity or 1 MiB")
+    data = bytearray(b"\xff" * capacity)
+    if start_bank:
+        boot = launcher(start_bank)
+        data[:len(boot)] = boot
+    data[start_bank*BANK:end] = segment
     if prefix[-8:] == TAG:
-        data = bytearray(data.ljust(size, b"\xff"))
-        for base in range(BANK, size, BANK):
+        for base in range(end, capacity, BANK):
             data[base:base+256] = prefix[:256]
-    else:
-        data = data.ljust(size, b"\xff")
     out = bytearray(struct.pack(">16sIHHBB6x32s", b"C64 CARTRIDGE   ", 64,
                                 0x100, 19, 0, 1, b"Magic Desk"))
-    for offset in range(0, size, BANK):
+    for offset in range(0, capacity, BANK):
         out.extend(struct.pack(">4sIHHHH", b"CHIP", 16+BANK, 0, offset//BANK, 0x8000, BANK))
         out.extend(data[offset:offset+BANK])
     return bytes(out)
@@ -271,66 +286,184 @@ def write(path, content, force):
         Path(tmp.name).unlink(missing_ok=True)
 
 
-def build(folder, base, profile="compact", title="T64LOADER", force=False, max_channels=None):
-    if max_channels is not None and (profile not in CHANNELS or max_channels not in range(1, 11)):
+SIZES = tuple(65536 << i for i in range(5))
+FEATURES = ("c128_fast", "flicker", "color_ram", "second_address", "directory")
+DEFAULTS = dict(compact=0, standard=0, fast=1, full=31, channels=16, **{"channels-fast": 17})
+
+
+@lru_cache(maxsize=1)
+def templates():
+    packed = (ROOT / "bin/templates.dat").read_bytes()
+    return json.loads(zlib.decompress(packed))
+
+
+def configure(profile, max_channels=None, start_bank=0, pc=None, **options):
+    if profile not in DEFAULTS or not 0 <= start_bank <= 127:
+        raise ValueError("unknown profile or start bank outside 0..127")
+    mdx = profile in CHANNELS
+    if max_channels is not None and (not mdx or max_channels not in range(1, 11)):
         raise ValueError("--max-channels needs a channels profile and a limit of 1 through 10")
-    loader = read_loader(profile, max_channels)
-    if loader[4:9] != b"\xc3\xc2\xcd80" or len(loader) % 256:
+    mask = DEFAULTS[profile]
+    for name, value in options.items():
+        bit = 1 << FEATURES.index(name)
+        if value is not None:
+            mask = mask | bit if value else mask & ~bit
+    family = "mdx" if mdx else ("standard" if profile == "fast" else profile)
+    key = f"{family}-{mask}-{int(bool(start_bank))}"
+    raw, ram, banks, slots, auto = templates()[key]
+    prefix = bytearray(base64.b64decode(raw))
+    for pos in banks:
+        if prefix[pos] != 1:
+            raise ValueError("bank template mismatch")
+        prefix[pos] = start_bank
+    if mdx:
+        delta = (max_channels or 10) - 10
+        for pos, stride in slots:
+            prefix[pos] += stride * delta
+        ram += 4 * delta
+    elif pc is not None:
+        # Bypass !HHHH parsing. Keep the original PRG name in the archive.
+        check, target, launch = auto
+        jump = bytes.fromhex("a0 00 84 b7 a9 01 85 b9 4c") + struct.pack("<H", launch)
+        if prefix[check] != 0xad or prefix[target-1:target+2] != b"\x4c\xff\xff":
+            raise ValueError("autostart template mismatch")
+        prefix[check:check+len(jump)] = jump
+        struct.pack_into("<H", prefix, target, pc)
+    if prefix[4:9] != b"\xc3\xc2\xcd80" or len(prefix) % 256:
         raise ValueError("invalid loader prefix")
+    return bytes(prefix), ram, mask
+
+
+def read_loader(profile, max_channels=None, **options):
+    return configure(profile, max_channels, **options)[0]
+
+
+def number(value):
+    value = value.strip()
+    if value.startswith("$"):
+        return int(value[1:], 16)
+    if value.lower().startswith("0x") or re.search("[a-fA-F]", value):
+        return int(value, 16)
+    return int(value, 10)
+
+
+def capacity(value):
+    match = re.fullmatch(r"(\d+)([km]?)(?:ib|b)?", value.lower())
+    if not match:
+        raise ValueError("invalid cartridge size")
+    n, unit = match.groups()
+    total = int(n) * (1024**2 if unit == "m" else 1024)
+    if total not in SIZES:
+        raise ValueError("choose 64, 128, 256, 512 or 1024 KiB")
+    return total
+
+
+def choose_start(files, spec):
+    if spec is None:
+        return None
+    name, sep, address = spec.rpartition(":")
+    if not sep:
+        name = spec
+    key = encoded(name, 20)
+    match = next((f for f in files if f.name == key), None)
+    if match is None and key.endswith(b".PRG"):
+        match = next((f for f in files if f.name == key[:-4]), None)
+    if match is None or not match.prg:
+        raise ValueError("autostart must name an input PRG")
+    pc = number(address) if sep else match.start
+    if not match.start <= pc < match.start + len(match.data):
+        raise ValueError("autostart address outside selected PRG")
+    files.remove(match)
+    files.insert(0, match)
+    return pc
+
+
+def build(folder, base, profile="compact", title="T64LOADER", force=False, max_channels=None,
+          *, start_bank=0, format="both", size=None, autostart=None, info=False, **options):
     files = collect(folder, profile)
-    slots = 254 if profile in CHANNELS else (BANK - len(loader) - 64) // 32
-    if len(files) > slots:
+    pc = choose_start(files, autostart)
+    loader, ram, mask = configure(profile, max_channels, start_bank, pc, **options)
+    mdx = profile in CHANNELS
+    slots = (min(254, (BANK-len(loader))//24-1) if mdx else (BANK-len(loader)-64)//32)
+    if len(files) > slots and format != "t64":
         raise ValueError(f"{profile}: directory has {len(files)} entries, maximum {slots}")
     if len(files) > 63:
         print("Warning: more than 63 entries exceeds legacy C64S limits.", file=sys.stderr)
     label = encoded(title, 24)
     image = tape(files, label)
-    body = aligned_image(loader, files, label) if profile in CHANNELS else image
-    if len(body) + len(loader) > LIMIT:
-        raise ValueError("loader and data exceed 1 MiB")
-    t64, crt = (Path(str(base) + suffix) for suffix in (".t64", ".crt"))
-    for output in (t64, crt):
-        if output.is_symlink() or (output.exists() and (not force or not output.is_file())):
-            raise ValueError(f"refusing to overwrite {output} (use --force for regular files)")
+    outputs = {}
+    if format in ("both", "all", "t64"):
+        outputs["t64"] = image
+    if format != "t64":
+        body = aligned_image(loader, files, label, start_bank, pc) if mdx else image
+        segment = rom_segment(loader, body)
+        end = start_bank*BANK + len(segment)
+        total = size if size is not None else max(65536, 1 << (end-1).bit_length())
+        if total not in SIZES or end > total:
+            raise ValueError("loader and data exceed selected capacity or 1 MiB")
+        if format in ("bin", "all"):
+            outputs["bin"] = segment
+        if format in ("crt", "both", "all"):
+            outputs["crt"] = cartridge(loader, body, start_bank, total)
+        if info:
+            flags = ", ".join(name.replace("_", "-") for i, name in enumerate(FEATURES) if mask & (1<<i))
+            print(f"{profile} | {flags or 'no optional features'} | {len(files)}/{slots} files")
+            print(f"Prefix {len(loader)} B | RAM {ram} B ($033C-${0x33b+ram:04X})")
+            if mdx:
+                print(f"{max_channels or 10} channels | one mirrored page per bank")
+            print(f"ROM {len(loader)+len(body)} B used | BIN {len(segment)} B | capacity {total//1024} KiB")
+            print(f"Banks ${start_bank:02X}-${end//BANK-1:02X} | insert BIN at ${start_bank*BANK:05X}")
+            if start_bank:
+                print("Standalone CRT uses a bank-zero launcher. BIN excludes it.")
+    elif info:
+        print(f"T64 export only | {len(files)} files | {len(image)} B")
+    if not outputs:
+        raise ValueError("invalid output format")
+    paths = {ext: Path(str(base)+"."+ext) for ext in outputs}
+    for path in paths.values():
+        if path.is_symlink() or (path.exists() and (not force or not path.is_file())):
+            raise ValueError(f"refusing to overwrite {path} (use --force for regular files)")
     base.parent.mkdir(parents=True, exist_ok=True)
-    write(t64, image, force)
-    saved = t64.read_bytes()
-    if saved != image:
-        raise ValueError("T64 readback mismatch")
-    write(crt, cartridge(loader, body), force)
-    return files, t64, crt
-
-
-def read_loader(profile, max_channels=None):
-    if max_channels is not None and max_channels < 10:
-        index = 9 * CHANNELS.index(profile) + max_channels - 1
-        data = (ROOT / "bin" / "ChannelLimits.bin").read_bytes()
-        return data[index*2048:(index+1)*2048]
-    return (ROOT / "bin" / LOADERS[profile]).read_bytes()
+    for ext, path in paths.items():
+        write(path, outputs[ext], force)
+        if path.read_bytes() != outputs[ext]:
+            raise ValueError(f"{ext} readback mismatch")
+    return files, paths.get("t64"), paths.get("crt")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("input", type=Path, help="directory, .d64 or .d81")
     parser.add_argument("-o", "--output", type=Path, help="output stem without extension")
-    parser.add_argument("--profile", choices=LOADERS, help="default: channels for disks, compact for folders")
-    parser.add_argument("--max-channels", type=int, choices=range(1, 11),
-                        help="KERNAL file-table slots available to channels profiles (default 10)")
+    parser.add_argument("--profile", choices=DEFAULTS, help="default: channels for disks, compact for folders")
+    parser.add_argument("--max-channels", type=int, choices=range(1, 11), help="MDX file-table limit (default 10)")
+    parser.add_argument("--start-bank", type=number, default=0, help="0..127, decimal, 0x0A, $0A or A")
+    parser.add_argument("--format", choices=("both", "crt", "bin", "t64", "all"), default="both",
+                        help="both = T64 and CRT (default), BIN = bank-aligned segment")
+    parser.add_argument("--size", type=capacity, help="physical ROM capacity in KiB (64..1024, power of two)")
+    parser.add_argument("--autostart", help="PRG name[:address], default address is its load address")
+    parser.add_argument("--info", action="store_true", help="report layout while building")
+    for option, description in zip(FEATURES, ("2 MHz bulk LOAD", "border on bank crossing",
+            "map colour RAM for colour-only loads", "relocate SA 0 loads", "enable $ directory")):
+        parser.add_argument("--"+option.replace("_", "-"), action=argparse.BooleanOptionalAction,
+                            help=description+" (default from profile)")
     parser.add_argument("--title", default="T64LOADER", help="up to 24 PETSCII characters")
-    parser.add_argument("--force", action="store_true", help="replace existing .t64 and .crt")
-    args = parser.parse_args()
-    folder = args.input.resolve()
-    disk = folder.is_file()
-    base = args.output or (folder.with_suffix("") if disk else folder)
-    profile = args.profile or ("channels" if disk else "compact")
+    parser.add_argument("--force", action="store_true", help="replace existing outputs")
+    args = vars(parser.parse_args())
+    folder = args.pop("input").resolve()
+    base = args.pop("output") or (folder.with_suffix("") if folder.is_file() else folder)
+    profile = args.pop("profile") or ("channels" if folder.is_file() else "compact")
     try:
-        files, t64, crt = build(folder, base, profile, args.title, args.force, args.max_channels)
+        files, t64, crt = build(folder, base, profile, **args)
     except (OSError, ValueError) as exc:
         parser.error(str(exc))
     for f in files:
         print(f"{f.name.decode():16}  {len(f.data):5} bytes  " +
               (f"PRG ${f.start:04X}" if f.prg else f"REL {f.record}" if f.record else "SEQ"))
-    print(f"{t64} ({t64.stat().st_size} bytes)\n{crt} ({crt.stat().st_size} bytes)")
+    raw = Path(str(base)+".bin") if args["format"] in ("bin","all") else None
+    for path in (t64, raw, crt):
+        if path:
+            print(f"{path} ({path.stat().st_size} bytes)")
 
 
 if __name__ == "__main__":

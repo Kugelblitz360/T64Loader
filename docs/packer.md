@@ -1,15 +1,15 @@
 # Building a Magic Desk cartridge on the PC
 
-The standalone `t64cart-125.py` requires Python 3.10+ and contains all six profiles and every channel-limit variant. Inside the source ZIP it is named `t64cart.py`. The development version at `tools/t64cart.py` reads `bin/` instead. Run `python tools/standalone.py` to regenerate the single-file distribution.
+The standalone `t64cart.py` requires Python 3.10+ and contains all six profiles and every channel-limit variant. Inside the source ZIP it is named `t64cart.py`. The development version at `tools/t64cart.py` reads `bin/` instead. Run `python tools/standalone.py` to regenerate the single-file distribution.
 
 ```sh
-python t64cart-125.py "My Game" --profile channels
-python t64cart-125.py "Disk 1.d64" --profile channels-fast
-python t64cart-125.py "Small Game" --profile channels --max-channels 4
-python t64cart-125.py "Database.d81" --title "MY DATABASE" -o out/database
+python t64cart.py "My Game" --profile channels
+python t64cart.py "Disk 1.d64" --profile channels-fast
+python t64cart.py "Small Game" --profile channels --max-channels 4
+python t64cart.py "Database.d81" --title "MY DATABASE" -o out/database
 ```
 
-The program creates a separate **.t64** and **.crt** beside the input or at the selected output stem. It checks both paths before writing. Use `--force` to replace existing regular output files. The tool uses only the Python standard library. VICE and ACME are needed only to rerun emulator tests or build new loader binaries.
+By default the program creates a separate **.t64** and **.crt** beside the input or at the selected output stem. It checks both paths before writing. Use `--force` to replace existing regular output files. The tool uses only the Python standard library. VICE and ACME are needed only to rerun emulator tests or build new loader binaries.
 
 | Profile | Prefix | User files | Use |
 |---|---:|---:|---|
@@ -22,7 +22,56 @@ The program creates a separate **.t64** and **.crt** beside the input or at the 
 
 The extended builds are separate experiments. Their CRTs contain an [MDX2MIR1 index](channels.md) and aligned payloads. The independent T64 is an interchange export. Concatenating that T64 with an extended prefix will not produce a working cartridge. The four original V6 profiles still use a T64 inside the ROM.
 
-The two channel profiles default to ten file-table slots (125 resident bytes). Use `--max-channels N` only when you know the peak simultaneous KERNAL file count, including other devices and channel 15. Values 1–10 reserve 85 + 4 × N bytes. See the [memory map](channels.md#manual-file-table-limit). The standalone builder includes every variant. In the source tree, `bin/ChannelLimits.bin` contains nine 2 KiB normal prefixes in ascending order followed by nine accelerated ones. The development builder selects exactly one prefix. Rebuild with `node tools/channels.mjs` and copy the two default binaries and ChannelLimits.bin from build/ to bin/ before regenerating the standalone.
+The two channel profiles default to ten file-table slots (125 resident bytes). Use `--max-channels N` only when you know the peak simultaneous KERNAL file count, including other devices and channel 15. Values 1–10 reserve 85 + 4 × N bytes. See the [memory map](channels.md#manual-file-table-limit).
+
+## Output and placement
+
+`input` is a directory, D64 or D81. Use `-o STEM` or `--output STEM` to change the destination without adding an extension. Use `--title` for up to 24 portable PETSCII characters (default T64LOADER). Use `--help` for command syntax.
+
+| Option | Effect |
+|---|---|
+| `--format both` | Default. Write T64 and CRT. |
+| `--format crt` | Bootable Magic Desk cartridge only. |
+| `--format bin` | A raw segment starting with the selected loader, rounded up to complete 8 KiB banks. No CRT header, CHIP packets, leading banks or boot menu. |
+| `--format t64` | Interchange tape only. The tape carries no cartridge patches. |
+| `--format all` | Write T64, BIN and CRT. |
+| `--start-bank N` | Physical loader bank 0–127, default 0. Decimal 10, 0x0A, A and 0A all select bank ten. Quote '$0A' in PowerShell. |
+| `--size N` | Physical capacity in KiB. Choose 64, 128, 256, 512 or 1024. Also accepts 256K and 1MiB. Default is the smallest fitting size. |
+| `--info` | Print actual prefix length, resident RAM, directory capacity, used ROM, bank range and insertion offset while building. |
+| `--autostart NAME[:ADDRESS]` | Put the named PRG first and jump to the requested machine-code entry on cold start. Default address is the PRG load address. Specify hexadecimal with 0x. |
+
+### Two examples for a compilation
+
+```sh
+python t64cart.py "My Game" --profile compact --start-bank 8 --format bin --info
+python t64cart.py "Game.d81" --profile channels --start-bank 0x0A --c128-fast --autostart "GAME:0x1003" --size 512 --format all --info
+```
+
+Insert the BIN unchanged at byte offset N × 8192 in your own ROM. Bank 8 starts at $10000 and bank A at $14000. Its first byte belongs at the beginning of that bank. The size setting validates the whole allocation including preceding banks and pads the standalone CRT. The raw BIN always occupies just its segment. Leave adjacent segments intact. A menu must switch banks from RAM or identical mirrored code, then jump through ($8000) for cold start or call the installer through ($8002) with the loader bank mapped. Installation alone does not autostart.
+
+For a nonzero starting bank the standalone CRT adds a bank-zero cold launcher. It copies eight bytes to the future loader area at $033C, selects the requested bank and jumps through ($8000). Nothing extra stays resident. Intervening banks are blank. This launcher is absent from the raw segment.
+
+Explicit autostart keeps the selected name and overrides the automatic !HHHH entry point in the cartridge. Choose an address inside the PRG. A BASIC program's first data byte is generally not executable. Avoid ambiguous names because V6 and MDX LOAD retain prefix matching in directory order.
+
+## Feature switches
+
+Each option overrides the profile. The corresponding `--no-` form explicitly disables it, for example `--no-c128-fast`. Unspecified switches retain their profile defaults.
+
+| Switch | V6 and MDX behavior |
+|---|---|
+| `--c128-fast` | Temporarily enable 2 MHz on C128 in C64 mode during LOAD. May disrupt the picture. |
+| `--flicker` | Increment the border colour on ROM bank crossings. |
+| `--color-ram` | Write through to colour RAM when the entire destination lies in $D800–$DBFF. |
+| `--second-address` | Use the caller's address for secondary address zero. Autostart still uses the stored address. |
+| `--directory` | V6 displays up to seven names. MDX exposes a linked BASIC catalogue via LOAD or OPEN of "$". |
+
+The profile table gives defaults. Custom flags can grow a compact prefix to 768 bytes or an MDX prefix to 2,304 bytes. That leaves space for 230 or 244 files respectively. MDX directories begin immediately after the prefix. Ten MDX slots always use 125 resident bytes. Use `--info` to check the selected configuration. The V6 standard and fast profiles retain the source's permissive low-memory setting, including for relocated loads. Use compact, full or MDX for low-memory protection.
+
+## Rebuilding templates
+
+The Python builder reads `bin/templates.dat`. The standalone embeds the same compressed catalogue. The family and five feature bits select an ACME layout. Zero and nonzero banks have separate templates. The generator compares builds to locate immediate bank operands, derives MDX array and limit adjustments and records V6 autostart symbols. The builder patches a fresh copy. Only that prefix goes into the generated image.
+
+Developers can run `node tools/templates.mjs`, copy `build/templates.dat` to `bin/templates.dat`, then run `node tools/templates.mjs --check`, `node tools/checksums.mjs` and `python tools/standalone.py`. The final command creates `build/t64cart.py`. The earlier published V6 binaries and MDX bank-zero reference builds remain available separately for comparison.
 
 ## Reading disks
 
