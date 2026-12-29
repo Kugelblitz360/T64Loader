@@ -1,18 +1,34 @@
 # T64Loader V7
 
-[Release notes](docs/V7.md) · [Desktop guide](docs/desktop.md) · [Command line](docs/packer.md) · [Original V6 release](https://github.com/Kugelblitz360/T64Loader/releases/tag/V6)
+Build Magic Desk cartridges for the Commodore 64 from a folder, a T64 tape or a D64 or D81 disk image. T64Loader intercepts KERNAL LOAD so programs can load files by name from the cartridge.
 
-V6 remains active as **Loader only**. Its [original source tree](https://github.com/Kugelblitz360/T64Loader/tree/V6), [complete binary package](https://github.com/Kugelblitz360/T64Loader/releases/download/V6/T64Loader_V6.zip) and all ten [prebuilt prefixes](bin/) remain available. V7 adds the builder, optional program menu and experimental MDX loader with channels.
+**[Download T64Loader.exe for Windows x64](https://github.com/Kugelblitz360/T64Loader/releases/download/V7/T64Loader.exe)** · [SHA-256](https://github.com/Kugelblitz360/T64Loader/releases/download/V7/T64Loader.exe.sha256) · [All V7 downloads](https://github.com/Kugelblitz360/T64Loader/releases/tag/V7)
 
-Turn a multi-file T64 tape image into a Magic Desk cartridge for the Commodore 64. T64Loader installs a RAM routine at the KERNAL LOAD vector. Programs can keep loading files by name while the cartridge supplies the bytes from 8 KiB ROM banks.
+Run the standalone executable directly. It includes the builder and all loader templates. No Python installation or assembler is required.
+
+[Desktop guide](docs/desktop.md) · [Command line](docs/packer.md) · [Release notes](docs/V7.md) · [Original V6 release](https://github.com/Kugelblitz360/T64Loader/releases/tag/V6)
+
+## Windows cartridge builder
+
+Choose **Loader only · V6** for KERNAL LOAD or **Loader + channels** for experimental MDX support. The memory map shows how much of the tape buffer remains available as you change the settings.
+
+![T64Loader on Windows showing seven SYS addresses, ten channels and 71 bytes free in the tape buffer](docs/images/windows-builder.png)
+
+For the Python edition, open **T64Loader.pyw** from the [full V7 package](https://github.com/Kugelblitz360/T64Loader/releases/download/V7/T64Loader_V7_Full.zip) with Python 3.10+ and Tk.
+
+## Loader menu in VICE
+
+Select **[Create Loader Menu](docs/desktop.md#create-loader-menu)** or use `--menu` to generate a separate autostart PRG. Review the suggested entry addresses for the first seven programs before building.
+
+<img src="docs/images/vice-menu.png" width="730" alt="C64 loader menu running in VICE with Amber highlighted and six more programs available">
+
+Move the highlight with the cursor keys or a joystick in port 2. Press Return or fire to launch, or press a number key to start a program directly. Try the example by opening `demo/MenuDemo.crt` from the full V7 package in VICE.
+
+## V6 loader
+
+V6 remains active. The [original source tree](https://github.com/Kugelblitz360/T64Loader/tree/V6), [maintenance branch](https://github.com/Kugelblitz360/T64Loader/tree/maintenance/v6), [complete binary package](https://github.com/Kugelblitz360/T64Loader/releases/download/V6/T64Loader_V6.zip) and all ten [prebuilt prefixes](bin/) remain available.
 
 **Start with [the 512-byte bank-0 loader](bin/T64Loader_V6_512_Bank00.bin)** for a standalone cartridge that uses the file's own load address. It supports autostart, protects memory below `$0400` and reports the exclusive end address in X/Y and `$AE/$AF`.
-
-## Desktop builder
-
-Run **T64Loader.exe** from the Windows x64 ZIP, or open **T64Loader.pyw** from the V7 full ZIP with Python 3.10+ and Tk. Choose a directory or T64, D64 or D81 image, set the cartridge title and output filename, and review the live tape buffer map before building. The standalone app includes the builder and all templates. See the [desktop guide](docs/desktop.md).
-
-Select **[Create Loader Menu](docs/desktop.md#create-loader-menu)** or use `--menu` to autostart a separate PETSCII menu PRG with up to seven programs, keyboard controls and joystick port 2 support.
 
 ## Make a cartridge
 
