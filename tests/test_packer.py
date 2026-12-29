@@ -278,6 +278,24 @@ class Packer(unittest.TestCase):
         path.write_bytes(raw)
         return path
 
+    def test_basic_sys(self):
+        def basic(*lines):
+            data=bytearray()
+            for n,line in enumerate(lines,1):
+                data.extend(struct.pack("<HH",0x801+len(data)+5+len(line),n)+line+b"\0")
+            return tc.File(b"DEMO",0x0801,bytes(data)+bytes(512))
+        self.assertEqual(tc.basic_sys(basic(b"\x9e2061")),0x080d)
+        self.assertEqual(tc.basic_sys(basic(b'\x99"HELLO"',b"\x9e ( 2304 ) :\x80")),0x0900)
+        self.assertEqual(tc.basic_sys(basic(b'\x83"\x9e2061":\x9e 2304')),0x0900)
+        for text in (b'\x99"\x9e2061"',b"\x8f\x9e2061",b"\x83\x9e2061",
+                     b"\x9e2061\xaa1",b"\x9eA",b"\x9e49152",b"\x9e12",b"SYS2061"):
+            self.assertIsNone(tc.basic_sys(basic(text)))
+        stub=basic(b"\x9e2061").data
+        self.assertIsNone(tc.basic_sys(tc.File(b"A",0x0800,stub)))
+        self.assertIsNone(tc.basic_sys(tc.File(b"A",0x0801,stub,False)))
+        self.assertIsNone(tc.basic_sys(tc.File(b"A",0x0801,stub[:7])))
+        self.assertIsNone(tc.basic_sys(tc.File(b"A",0x0801,b"\0\0"+stub)))
+
     def test_tape_input(self):
         image=self.root.with_suffix(".t64")
         files=[tc.File(b"A",0x2000,b"ABC"),tc.File(b"B",0,b"DATA",False)]

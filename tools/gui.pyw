@@ -112,7 +112,8 @@ class Builder:
         self.program.grid(row=8,column=0,sticky="ew",padx=(0,9))
         self.address=self.entry(left,self.pc)
         self.address.grid(row=8,column=1,sticky="ew")
-        self.text(left,"Leave the address blank to use the PRG load address.",9).grid(
+        self.entry_hint=self.text(left,"",9)
+        self.entry_hint.grid(
             row=9,column=0,columnspan=2,sticky="w",pady=(5,0))
         self.label_pair(right,1,"Start bank","ROM size (KiB)")
         self.entry(right,self.bank).grid(row=2,column=0,sticky="ew",padx=(0,9))
@@ -128,6 +129,8 @@ class Builder:
         for var in (self.source,self.output,self.title,self.profile,self.format,self.limit,self.size,self.bank,
                     self.ram,self.launch,self.pc,self.force,*self.flags.values()):
             var.trace_add("write",self.schedule)
+        self.launch.trace_add("write",self.suggest_entry)
+        self.suggest_entry()
         self.change_kind()
         root.update_idletasks()
         sw,sh=root.winfo_screenwidth(),root.winfo_screenheight()
@@ -224,14 +227,33 @@ class Builder:
         if name:
             self.output.set(name)
 
-    def scan(self,path):
-        if self.cache is None or self.cache[0]!=path:
+    def suggest_entry(self,*args):
+        selected=self.launch.get()
+        hint="Select a PRG to look for a BASIC SYS address."
+        value=""
+        if selected!=AUTO and self.cache:
+            file=next((f for f in self.cache[1] if f.name.decode()==selected),None)
+            if file:
+                pc=tc.basic_sys(file)
+                if pc is not None:
+                    value=f"${pc:04X}"
+                    hint=f"BASIC SYS {pc}  →  JMP {value}    ·    Editable suggestion"
+                else:
+                    hint=f"Blank uses the PRG load address ${file.start:04X}."
+        self.entry_hint.configure(text=hint)
+        self.pc.set(value)
+
+    def scan(self,path,refresh=False):
+        if refresh or self.cache is None or self.cache[0]!=path:
             files=tc.collect(path,"channels")
+            changed=not self.cache or self.cache!=(path,files)
             self.cache=(path,files)
             choices=[AUTO]+[f.name.decode() for f in files if f.prg]
             self.program.configure(values=choices)
             if self.launch.get() not in choices:
                 self.launch.set(AUTO)
+            elif changed:
+                self.suggest_entry()
         return self.cache[1]
 
     def schedule(self,*args):
@@ -318,8 +340,7 @@ class Builder:
                 return None
             path=Path(self.source.get().strip()).expanduser().resolve()
             files=self.scan(path)
-            if self.launch.get()==AUTO and opt["autostart"] is not None:
-                opt["autostart"]=None
+            opt["autostart"]=self.settings()["autostart"]
             if not self.output.get().strip():
                 raise ValueError("Choose an output filename.")
             base=Path(self.output.get().strip()).expanduser()
@@ -344,7 +365,13 @@ class Builder:
             return None
 
     def build(self):
-        self.cache=None
+        # Refresh the input without discarding manual edits for unchanged files.
+        try:
+            if self.source.get().strip():
+                self.scan(Path(self.source.get().strip()).expanduser().resolve(),refresh=True)
+        except (OSError,ValueError) as exc:
+            self.notice(str(exc),WARN)
+            return
         plan=self.preview()
         if not plan:
             return

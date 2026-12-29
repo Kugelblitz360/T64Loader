@@ -40,6 +40,8 @@ There was no physical hardware or game compatibility test. The benchmark does no
 
 Twenty further VICE boots covered x64sc and x128 in C64 mode, PAL and NTSC. Four profiles imported a T64, booted at bank A with the loader relocated to $C8D0 and transferred 32 KiB. The monitor checked every payload byte and the LOAD vector. A three-slot accelerated MDX build at $C0DF also passed stream, REL and error checks. ACME comparison builds cover all template families with low-byte changes and page carries. The hidden Tk test drives the bundled GUI through directory, T64, D64 and D81 conversion, checking the title, channel count, overlap handling and source protection.
 
+The GUI SYS test selected a tokenized 10 SYS 2061 stub from a folder and a T64, verified the editable $080D entry, and built V6 and MDX cartridges. All eight PAL and NTSC runs on x64sc and x128 reached $0812 after the code at $080D wrote $5A to $3000.
+
 ## Reproduce
 
 Install Python 3.10+, Node 22+, ACME and VICE with x64sc, x128, c1541 and the standard machine and drive ROMs. Run from the repository root with the VICE bin directory as the argument.

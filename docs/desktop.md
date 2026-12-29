@@ -10,6 +10,12 @@ Double-click **T64Loader.pyw** on Windows. The single file includes the Python b
 4. Select a starting bank and ROM size, or leave 0 and Auto. Start banks accept decimal, 0x0A, $0A or A. Choose an autostart PRG if desired. Automatic uses an existing !HHHH entry or starts BASIC. Custom entry addresses in the GUI are hexadecimal. A blank entry field uses the PRG load address. Choose an executable machine-code entry.
 5. Check the tape buffer diagram, generated prefix size and bank range. Click **Build cartridge** or press Ctrl+Enter. The GUI rereads the source at build time. Existing outputs require **Overwrite** and confirmation. A source tape cannot be replaced by an export.
 
+## Suggested SYS entry address
+
+Choose a specific PRG in **Autostart PRG**. For a program loaded at $0801 the GUI follows linked C64 BASIC lines and looks for the first literal SYS target inside the loaded file. For example, SYS 2061 fills in **$080D** and displays **JMP $080D**. The builder uses that address for cold autostart without changing the PRG. You can edit the hex value or clear it to use the load address.
+
+The scanner skips quoted text, REM comments, DATA and calculated expressions. If the BASIC code sets up the machine before SYS, jumping directly may bypass required initialization. Check the suggestion before building. Selecting Automatic keeps the existing !HHHH behaviour.
+
 ## RAM address
 
 The suggested address is **$033C**. Use **Use tape buffer** to restore it. The bar spans the entire 196-byte cassette buffer from $033C through $03FF. Each tick represents a 16-byte interval. Colours correspond to the address ranges below it. An MDX loader with ten slots uses 125 bytes and leaves 71 free. Relocation changes the resident addresses and leaves the tape buffer free after installation. The bank-zero bootstrap of a nonzero-bank CRT still uses eight bytes at $033C temporarily during startup.

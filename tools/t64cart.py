@@ -412,6 +412,48 @@ def capacity(value):
     return total
 
 
+def basic_sys(file):
+    """Suggest a literal JMP target from linked, tokenized C64 BASIC lines."""
+    if not file.prg or file.start != 0x0801:
+        return None
+    data = file.data
+    offset = 0
+    while offset + 4 < len(data):
+        link = int.from_bytes(data[offset:offset+2], "little")
+        if not link:
+            break
+        following = link - file.start
+        if not offset + 5 <= following <= len(data):
+            break
+        line = data[offset+4:following-1]
+        if data[following-1] or 0 in line:
+            break
+        quoted = in_data = False
+        for i, token in enumerate(line):
+            if token == 0x22:
+                quoted = not quoted
+            elif quoted:
+                continue
+            elif token == 0x3a:
+                in_data = False
+            elif in_data:
+                continue
+            elif token == 0x83:  # DATA
+                in_data = True
+            elif token == 0x8f:  # REM
+                break
+            elif token == 0x9e:  # SYS. Do not evaluate BASIC expressions.
+                operand = line[i+1:].split(b":", 1)[0].strip(b" ")
+                if operand.startswith(b"(") and operand.endswith(b")"):
+                    operand = operand[1:-1].strip(b" ")
+                if operand.isdigit() and len(operand) <= 5:
+                    pc = int(operand)
+                    if file.start <= pc < file.start + len(data):
+                        return pc
+        offset = following
+    return None
+
+
 def choose_start(files, spec):
     if spec is None:
         return None
