@@ -334,6 +334,50 @@ class Packer(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"catalogue"):
             self.pack("channels",ram_start=0x0801)
 
+    def test_keep_first_valid_folder_entry(self):
+        self.add("game.prg",b"\0\x10FIRST")
+        self.add("GAME.seq",b"SECOND")
+        skipped=[]
+        files,tape,_=self.pack("channels",ignore_warnings=True,skipped=skipped)
+        self.assertEqual(files,[tc.File(b"GAME",4096,b"FIRST")])
+        self.assertEqual(tc.collect(tape,"channels"),files)
+        self.assertEqual(len(skipped),1)
+        self.assertIn("duplicate",skipped[0])
+
+    def test_first_valid_tape_slot_wins(self):
+        path=self.root.with_suffix(".t64")
+        first=tc.File(b"GAME",0x2000,b"FIRST")
+        raw=bytearray(tc.tape([tc.File(b"game",0x300,b"ART"),
+                               tc.File(b"game",0x1000,b"LATER"),first],b"DEMO"))
+        # The winning entry is stored physically after the other payload.
+        raw[96:128],raw[128:160]=raw[128:160],raw[96:128]
+        path.write_bytes(raw)
+        skipped=[]
+        self.assertEqual(tc.collect(path,"compact",True,skipped),[first])
+        self.assertEqual(len(skipped),2)
+        self.assertIn("$0400",skipped[0])
+        self.assertIn("duplicate",skipped[1])
+
+    def test_duplicate_disk_entries(self):
+        for ext,sector in (("d64",358),("d81",1563)):
+            disk=self.disk(ext)
+            raw=bytearray(disk.read_bytes())
+            start=(sector+1)*256+5
+            raw[start:start+4]=b"demo"
+            disk.write_bytes(raw)
+            with self.assertRaisesRegex(ValueError,"duplicate"):
+                tc.collect(disk,"channels")
+            skipped=[]
+            self.assertEqual(tc.collect(disk,"channels",True,skipped),
+                             [tc.File(b"DEMO",0x0801,b"ABC")])
+            self.assertIn("duplicate",skipped[0])
+
+    def test_duplicate_after_full_directory(self):
+        path=self.root.with_suffix(".t64")
+        files=[tc.File(str(i).encode(),0x0801,b"AB") for i in range(254)]
+        path.write_bytes(tc.tape(files+[files[0]],b"FULL"))
+        self.assertEqual(len(tc.collect(path,"channels",True)),254)
+
     def test_skip_art_folder(self):
         self.add("GAME.prg",b"\0\x10DATA")
         self.add("ART.prg",b"\xff\x03ABC")

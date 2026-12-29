@@ -82,7 +82,9 @@ Use the optional **Ignore warnings** checkbox or run the following command.
 python t64cart.py "Game.d64" --ignore-warnings --format all
 ```
 
-By default filename conversion failures, load addresses below $0400 and payloads under two bytes stop conversion. With this option the builder reports and excludes those entries before calculating file counts, autostart choices, catalogue entries and payload offsets. The PRG load word does not count towards payload length. The CLI reports skipped entries on standard error. The source remains intact. No output is written if every entry is skipped. Structural image errors, duplicate valid names, address wrap, invalid requested launch targets and capacity failures remain errors.
+By default duplicate names, filename conversion failures, load addresses below $0400 and payloads under two bytes stop conversion. With this option the builder reports and excludes those entries before calculating file counts, autostart choices, catalogue entries and payload offsets. The PRG load word does not count towards payload length. The CLI reports skipped entries on standard error. The source remains intact. No output is written if every entry is skipped. Structural image errors, address wrap, invalid requested launch targets and capacity failures remain errors.
+
+With **Ignore warnings** enabled, the first valid file for each normalized name is kept. Later duplicates appear in the skipped list. Disk and tape images use directory order. Folders use case-insensitive filename order. A skipped entry never reserves a name.
 
 ## Reading T64 images
 
@@ -102,7 +104,7 @@ The reader follows the directory starting at 18/1 for D64 or 40/3 for D81. It su
 
 The scan is nonrecursive. Only .prg, .seq and .rel extensions are recognized, case-insensitively. SEQ and REL require one of the two channels profiles. Files called PEOPLE.80.rel are opened as PEOPLE, with fixed 80-byte records. No record header or side sectors belong in a folder input. Supply PETSCII bytes and line endings for SEQ files.
 
-Use names of 1–16 characters excluding the suffix. Lowercase ASCII is converted to uppercase. Internal spaces and the punctuation in `!#%&'()+./;= @-` are accepted. Reserved characters, outer spaces, control characters, silent truncation and duplicates after normalization are rejected. The optional !HHHH prefix is reserved for one autostart PRG with a hexadecimal entry address inside its payload. Each payload needs at least two bytes. PRGs below $0400 and address ranges extending past $10000 are rejected. Protect the resident cassette buffer during program execution as well.
+Use names of 1–16 characters excluding the suffix. Lowercase ASCII is converted to uppercase. Internal spaces and the punctuation in `!#%&'()+./;= @-` are accepted. Reserved characters, outer spaces, control characters, silent truncation and duplicates after normalization are rejected by default. The optional !HHHH prefix is reserved for one autostart PRG with a hexadecimal entry address inside its payload. Each payload needs at least two bytes. PRGs below $0400 and address ranges extending past $10000 are rejected. Protect the resident cassette buffer during program execution as well.
 
 ## Interchange formats
 

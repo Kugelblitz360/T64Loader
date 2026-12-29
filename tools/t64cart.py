@@ -102,7 +102,7 @@ def disk_entries(path):
 
 
 def folder_entries(folder):
-    for path in sorted(folder.iterdir(), key=lambda p: p.name.casefold()):
+    for path in sorted(folder.iterdir(), key=lambda p: (p.name.casefold(), p.name)):
         ext = path.suffix.lower()
         if not path.is_file() or ext not in (".prg", ".seq", ".rel"):
             continue
@@ -144,9 +144,12 @@ def tape_entries(path):
             continue
         records.append((offset, start, end, label, (cbm & 7) == 2))
     # Empty entries can share the starting offset of the next real file.
-    records.sort(key=lambda item: (item[0], item[1] != item[2]))
-    for i, (offset, start, end, label, prg) in enumerate(records):
-        boundary = records[i+1][0] if i+1 < len(records) else len(raw)
+    # Check bounds in physical order, but yield in the original tape directory order.
+    order = sorted(range(len(records)), key=lambda i: (records[i][0], records[i][1] != records[i][2]))
+    boundaries = [len(raw)] * len(records)
+    for i, next_i in zip(order, order[1:]):
+        boundaries[i] = records[next_i][0]
+    for (offset, start, end, label, prg), boundary in zip(records, boundaries):
         length = (end or (65536 if start else 0)) - start
         if end == 0xc3c6 and length > boundary-offset:
             length = boundary-offset
@@ -186,6 +189,8 @@ def collect(folder, profile, ignore_warnings=False, skipped=None):
                 reason = f"load address ${start:04X} below $0400 risks overwriting the loader"
             elif key.startswith(b"!") and (not prg or not re.match(rb"![0-9A-F]{4}", key)):
                 reason = "! is reserved for !HHHH PRG autostart"
+            elif key in seen:
+                reason = "duplicate name after PETSCII normalization (kept first valid entry)"
         if reason:
             message = f"{ascii(label)}: {reason}"
             if not ignore_warnings:
@@ -196,9 +201,6 @@ def collect(folder, profile, ignore_warnings=False, skipped=None):
             continue
         if len(files) >= 254:
             raise ValueError("the channel directory holds at most 254 files")
-        if key in seen:
-            raise ValueError(f"{label}: duplicate name after PETSCII normalization")
-        seen.add(key)
         if not prg and profile not in CHANNELS:
             raise ValueError(f"{label}: use --profile channels or channels-fast for SEQ or REL")
         if record and len(data) % record:
@@ -207,6 +209,7 @@ def collect(folder, profile, ignore_warnings=False, skipped=None):
             pc = int(key[1:5], 16)
             if not start <= pc < start + len(data):
                 raise ValueError(f"{label}: autostart target outside payload")
+        seen.add(key)
         files.append(File(key, start, data, prg, record))
     if not files and omitted:
         raise ValueError(f"All {omitted} entries were skipped. No usable files remain.")
@@ -586,7 +589,7 @@ def main():
                             help=description+" (default from profile)")
     parser.add_argument("--title", default="T64LOADER", help="up to 24 PETSCII characters")
     parser.add_argument("--ignore-warnings", action="store_true",
-                        help="skip untranslatable names, PRGs below $0400 and payloads under two bytes")
+                        help="skip duplicate or untranslatable names, PRGs below $0400 and payloads under two bytes")
     parser.add_argument("--force", action="store_true", help="replace existing outputs")
     args = vars(parser.parse_args())
     folder = args.pop("input").resolve()

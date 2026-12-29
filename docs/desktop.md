@@ -14,7 +14,9 @@ Double-click **T64Loader.pyw** on Windows. The single file includes the Python b
 
 Select **Ignore warnings** next to Overwrite to skip entries with names that cannot be converted, PRGs starting below $0400 and files with fewer than two payload bytes. This is off by default. Switching it on rescans the current folder or image and updates the autostart choices. Click the **skipped** count near Build to review the entries and reasons. Omitted entries are excluded from all outputs, including the T64 export. Check the list because a real program might need a skipped file.
 
-Broken disk chains, invalid offsets, duplicate valid names, memory overlap and an empty result still stop the build.
+With **Ignore warnings** enabled, the first valid file for each normalized name is kept. Later duplicates appear in the skipped list. Disk and tape images use directory order. Folders use case-insensitive filename order. A skipped entry never reserves a name.
+
+Broken disk chains, invalid offsets, memory overlap and an empty result still stop the build.
 
 ## Suggested SYS entry address
 
