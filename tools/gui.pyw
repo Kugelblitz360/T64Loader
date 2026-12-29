@@ -21,6 +21,7 @@ class Builder:
         root.configure(bg=PAPER)
         self.pending = None
         self.cache = None
+        self.previous_prg = AUTO
         self.last = None
         self.source = tk.StringVar()
         self.output = tk.StringVar()
@@ -126,9 +127,10 @@ class Builder:
         self.map.bind("<Configure>",self.schedule)
         tk.Label(right,textvariable=self.summary,fg=INK,justify="left",bg=WHITE,anchor="w",
                  font=("Segoe UI",9)).grid(row=6,column=0,columnspan=2,sticky="ew")
-        for var in (self.source,self.output,self.title,self.profile,self.format,self.limit,self.size,self.bank,
+        for var in (self.output,self.title,self.profile,self.format,self.limit,self.size,self.bank,
                     self.ram,self.launch,self.pc,self.force,*self.flags.values()):
             var.trace_add("write",self.schedule)
+        self.source.trace_add("write",self.source_changed)
         self.launch.trace_add("write",self.suggest_entry)
         self.suggest_entry()
         self.change_kind()
@@ -205,20 +207,29 @@ class Builder:
         if not name:
             return
         path=Path(name)
-        self.cache=None
         self.source.set(str(path))
         stem=path.stem if path.is_file() else path.name
         self.output.set(str(path.parent/(stem+"-cart" if path.suffix.lower()==".t64" else stem)))
         self.title.set("".join(c for c in stem.upper() if c in "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 -._")[:24].strip() or "T64LOADER")
-        self.launch.set(AUTO)
-        self.pc.set("")
-        self.force.set(False)
+
         try:
-            files=self.scan(path)
+            files=self.scan(path.resolve())
             self.kind.set("mdx" if path.suffix.lower() in (".d64",".d81") or any(not f.prg for f in files) else "v6")
             self.change_kind()
         except (ValueError,OSError) as exc:
             self.notice(str(exc),WARN)
+
+    def source_changed(self,*args):
+        # Clear old results immediately, even during a partial path edit.
+        if self.cache is not None:
+            self.previous_prg=self.launch.get()
+        self.cache=None
+        self.program.configure(values=[AUTO],state="disabled")
+        self.launch.set(AUTO)
+        self.address.configure(state="disabled")
+        self.go.configure(state="disabled")
+        self.force.set(False)
+        self.schedule()
 
     def save_as(self):
         base=Path(self.output.get() or "cartridge")
@@ -231,6 +242,12 @@ class Builder:
         selected=self.launch.get()
         hint="Select a PRG to look for a BASIC SYS address."
         value=""
+        if selected==AUTO and self.cache:
+            first=self.cache[1][0]
+            if first.name.startswith(b"!"):
+                hint=f"Automatic  →  JMP ${first.name[1:5].decode()} from {first.name.decode()}"
+            else:
+                hint="Starts BASIC. Select a PRG to check for SYS."
         if selected!=AUTO and self.cache:
             file=next((f for f in self.cache[1] if f.name.decode()==selected),None)
             if file:
@@ -245,15 +262,27 @@ class Builder:
 
     def scan(self,path,refresh=False):
         if refresh or self.cache is None or self.cache[0]!=path:
-            files=tc.collect(path,"channels")
-            changed=not self.cache or self.cache!=(path,files)
+            try:
+                files=tc.collect(path,"channels")
+            except (OSError,ValueError):
+                if self.cache is not None:
+                    self.source_changed()
+                raise
+            old=self.cache
             self.cache=(path,files)
             choices=[AUTO]+[f.name.decode() for f in files if f.prg]
-            self.program.configure(values=choices)
-            if self.launch.get() not in choices:
-                self.launch.set(AUTO)
-            elif changed:
-                self.suggest_entry()
+            self.program.configure(values=choices,state="readonly")
+            selected=self.previous_prg if old is None else self.launch.get()
+            self.previous_prg=AUTO
+            if selected not in choices:
+                selected=AUTO
+            # Reuse the name only. An address belongs to the exact PRG bytes.
+            def selected_file(items):
+                return next((f for f in items if f.name.decode()==selected),None)
+            if (old is None or old[0]!=path or selected!=self.launch.get()
+                    or selected_file(old[1])!=selected_file(files)
+                    or (selected==AUTO and old[1][0]!=files[0])):
+                self.launch.set(selected)
         return self.cache[1]
 
     def schedule(self,*args):
@@ -324,8 +353,12 @@ class Builder:
         self.go.configure(state="disabled")
         self.summary.set("")
         self.map.delete("all")
-        self.address.configure(state="disabled" if self.launch.get()==AUTO else "normal")
         try:
+            source=self.source.get().strip()
+            if source:
+                path=Path(source).expanduser().resolve()
+                files=self.scan(path)
+            self.address.configure(state="disabled" if self.launch.get()==AUTO else "normal")
             opt=self.settings()
             profile=opt["profile"]
             prefix,ram,_=tc.configure(profile,opt["max_channels"],opt["start_bank"],
@@ -335,12 +368,9 @@ class Builder:
             self.draw(opt["ram_start"],0 if tape else ram,profile in tc.CHANNELS)
             description="" if tape else f"{ram} B RAM    /    {len(prefix):,} B prefix"
             self.summary.set(description)
-            if not self.source.get().strip():
+            if not source:
                 self.notice("Choose a folder or a T64, D64 or D81 image to begin.")
                 return None
-            path=Path(self.source.get().strip()).expanduser().resolve()
-            files=self.scan(path)
-            opt["autostart"]=self.settings()["autostart"]
             if not self.output.get().strip():
                 raise ValueError("Choose an output filename.")
             base=Path(self.output.get().strip()).expanduser()

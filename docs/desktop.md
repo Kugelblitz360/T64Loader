@@ -14,6 +14,8 @@ Double-click **T64Loader.pyw** on Windows. The single file includes the Python b
 
 Choose a specific PRG in **Autostart PRG**. For a program loaded at $0801 the GUI follows linked C64 BASIC lines and looks for the first literal SYS target inside the loaded file. For example, SYS 2061 fills in **$080D** and displays **JMP $080D**. The builder uses that address for cold autostart without changing the PRG. You can edit the hex value or clear it to use the load address.
 
+Changing the input folder or image refreshes the PRG list. If the selected name exists in the new source, the GUI rereads its SYS address and drops the old manual override. Otherwise it returns to Automatic. A blank or unreadable source clears the list and address. Changing unrelated options keeps your manual address.
+
 The scanner skips quoted text, REM comments, DATA and calculated expressions. If the BASIC code sets up the machine before SYS, jumping directly may bypass required initialization. Check the suggestion before building. Selecting Automatic keeps the existing !HHHH behaviour.
 
 ## RAM address

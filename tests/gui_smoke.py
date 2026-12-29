@@ -54,6 +54,43 @@ try:
         gui.limit.set("10")
         assert gui.preview() and "125 B RAM" in gui.summary.get()
         print(gui.summary.get(),gui.status.get())
+        # Reusing a name must never reuse the previous source's PC.
+        other=Path(temp)/"Second"
+        other.mkdir()
+        stub=bytes.fromhex("01080b080a009e3230363100000060eaea")
+        (other/"GAME.prg").write_bytes(stub)
+        gui.select(other)
+        gui.launch.set("GAME")
+        assert gui.pc.get()=="$080D"
+        gui.pc.set("$080F")
+        gui.select(tape)
+        assert gui.launch.get()=="GAME" and not gui.pc.get()
+        gui.select(other)
+        assert gui.pc.get()=="$080D"
+        second=Path(temp)/"Another.t64"
+        second.write_bytes(app.tape([app.File(b"GAME",0x801,stub[2:].replace(b"2061",b"2062"))],b"TEST"))
+        gui.pc.set("not hex")
+        gui.source.set(str(second))
+        assert not gui.pc.get() and gui.launch.get()==app.AUTO
+        assert gui.preview() and gui.pc.get()=="$080E",gui.status.get()
+        assert "SYS 2062" in gui.entry_hint.cget("text")
+        gui.pc.set("$080F")
+        gui.scan(second,refresh=True)
+        assert gui.pc.get()=="$080F"
+        gui.source.set("")
+        assert not gui.preview() and not gui.pc.get()
+        gui.source.set(str(Path(temp)/"missing.t64"))
+        assert not gui.preview() and "GAME" not in gui.program.cget("values")
+        gui.select(other)
+        gui.launch.set("GAME")
+        (other/"GAME.prg").write_bytes(stub.replace(b"2061",b"2062"))
+        gui.select(other)
+        assert gui.pc.get()=="$080E"
+        (other/"GAME.prg").rename(other/"NEW.prg")
+        gui.select(other)
+        assert gui.launch.get()==app.AUTO and not gui.pc.get()
+        assert "NEW" in gui.program.cget("values") and "GAME" not in gui.program.cget("values")
+        print("Autostart source refresh passed")
         from test_packer import Packer
         for ext in ("d64","d81"):
             sample=Packer()
