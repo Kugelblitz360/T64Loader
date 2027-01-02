@@ -1,4 +1,6 @@
-# Experimental read-only channels for device 8
+# V7.1 MDX channels for device 8
+
+Cartridge files are always read-only. V7.1 adds optional [drive 8 fallback](drive8.md) for disk reads and writes. The original V7.0 behaviour below applies with fallback disabled.
 
 Use the [packer](packer.md) with `--profile channels` or `--profile channels-fast`. This is a separate build, not a change to the ten released V6 binaries. It installs KERNAL-level file operations on a stock C64 ROM. It does not emulate a drive CPU, a DOS filesystem, IEC bus timing or custom fastloaders.
 

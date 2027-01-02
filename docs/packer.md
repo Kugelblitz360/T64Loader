@@ -64,13 +64,14 @@ Each option overrides the profile. The corresponding `--no-` form explicitly dis
 | `--flicker` | Increment the border colour on ROM bank crossings. |
 | `--color-ram` | Write through to colour RAM when the entire destination lies in $D800–$DBFF. |
 | `--second-address` | Use the caller's address for secondary address zero. Autostart still uses the stored address. |
+| `--drive8-fallback` | [V6.1 and V7.1](drive8.md) try the disk on LOAD misses and restore SAVE. V7.1 also routes stream writes and OPEN misses to disk. Default off. |
 | `--directory` | V6 displays up to seven names. MDX exposes a linked BASIC catalogue via LOAD or OPEN of "$". |
 
 The profile table gives defaults. Custom flags can grow a compact prefix to 768 bytes or an MDX prefix to 2,304 bytes. That leaves space for 230 or 244 files respectively. MDX directories begin immediately after the prefix. Ten MDX slots always use 125 resident bytes. Use `--info` to check the selected configuration. The V6 standard and fast profiles retain the source's permissive low-memory setting, including for relocated loads. Use compact, full or MDX for low-memory protection.
 
 ## Rebuilding templates
 
-The Python builder reads `bin/templates.dat`. The standalone embeds the same compressed catalogue. The family and five feature bits select an ACME layout. Zero and nonzero banks have separate templates. The generator compares builds to locate immediate bank operands, derives MDX array and limit adjustments and records V6 autostart symbols. Page-shifted builds identify resident address operands. The builder patches a fresh copy, including split V6 vector bytes and the MDX dispatch offsets. Only that prefix goes into the generated image.
+The Python builder reads `bin/templates.dat`. The standalone embeds the same compressed catalogue. The family and six feature bits select an ACME layout. Zero and nonzero banks have separate templates. The generator compares builds to locate immediate bank operands, derives MDX array and limit adjustments and records V6 autostart symbols. Page-shifted builds identify resident address operands. The builder patches a fresh copy, including split V6 vector bytes and the MDX dispatch offsets. Only that prefix goes into the generated image.
 
 Developers can run `node tools/templates.mjs`, copy `build/templates.dat` to `bin/templates.dat`, then run `node tools/templates.mjs --check`, `node tools/checksums.mjs` and `python tools/standalone.py`. The final command creates `build/t64cart.py`. The earlier published V6 binaries and MDX bank-zero reference builds remain available separately for comparison.
 

@@ -1,6 +1,12 @@
 # Changelog
 
-## [V7](docs/V7.md)
+## [V6.1 and V7.1](docs/releases.md)
+
+- Add optional drive 8 fallback and disk SAVE for both families. V7.1 also supports concurrent cartridge and disk streams, write and append.
+- Display the active compatibility mode in the shared builder. Preserve all original fallback-off templates.
+- Add real disk-image regression tests in VICE and prebuilt drive 8 prefixes.
+
+## [V7.0](docs/V7.md)
 
 - Build CRT, T64 and raw BIN outputs from folders, tapes and disks with the desktop app or Python CLI.
 - Add patchable templates, RAM relocation, bank selection, SYS detection and optional filtering of directory art.
@@ -8,7 +14,7 @@
 - Generate a separate seven-program autostart menu for both loader families.
 - Retain the original V6 assembler source and all ten released binaries unchanged.
 
-## [V6](https://github.com/Kugelblitz360/T64Loader/releases/tag/V6)
+## [V6.0](https://github.com/Kugelblitz360/T64Loader/releases/tag/V6)
 
 - Separate cold autostart from ordinary LOAD returns. Balance SAVE and error paths and preserve the caller's device number and CPU port.
 - Handle file-name limits, unused slots, empty ranges and relocated destinations. Return the exclusive end address in X/Y and optionally in zero page.

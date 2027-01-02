@@ -17,7 +17,7 @@ FEATURE_LABELS = ["C128  2 MHz", "Border flicker", "Colour RAM", "SA 0 relocatio
 class Builder:
     def __init__(self, root):
         self.root = root
-        root.title("T64Loader   /   Magic Desk cartridge builder")
+        root.title("T64Loader V6.1 + V7.1   /   Magic Desk cartridge builder")
         root.configure(bg=PAPER)
         self.pending = None
         self.cache = None
@@ -25,6 +25,7 @@ class Builder:
         self.last = None
         self.source = tk.StringVar()
         self.output = tk.StringVar()
+        self.version = tk.StringVar()
         self.title = tk.StringVar(value="T64LOADER")
         self.profile = tk.StringVar(value="compact")
         self.kind = tk.StringVar(value="v6")
@@ -97,7 +98,7 @@ class Builder:
         for pane in (left,right):
             pane.columnconfigure(0,weight=1,uniform="a")
             pane.columnconfigure(1,weight=1,uniform="a")
-        for col,(label,key) in enumerate([("Loader only  ·  V6","v6"),("Loader + channels","mdx")]):
+        for col,(label,key) in enumerate([("V6.1  ·  Loader only","v6"),("V7.1  ·  Loader + channels","mdx")]):
             tk.Radiobutton(left,text=label,variable=self.kind,value=key,command=self.change_kind,
                            indicatoron=False,relief="flat",offrelief="flat",bg=PAPER,fg=INK,
                            selectcolor=TINT,activebackground=TINT,font=("Segoe UI",10,"bold"),
@@ -112,7 +113,7 @@ class Builder:
         for i,(name,var) in enumerate(self.flags.items()):
             ttk.Checkbutton(left,text=FEATURE_LABELS[i],variable=var).grid(
                 row=4+i//2,column=i%2,sticky="w",pady=(9 if i<2 else 1,1))
-        self.button(left,"Reset options",self.preset).grid(row=6,column=1,sticky="w")
+        self.button(left,"Reset options",self.preset).grid(row=10,column=1,sticky="w")
         self.label_pair(left,7,"Autostart PRG","Entry address (hex)")
         self.program=self.combo(left,self.launch,[AUTO],16)
         self.program.grid(row=8,column=0,sticky="ew",padx=(0,9))
@@ -125,7 +126,7 @@ class Builder:
         self.menu=tk.BooleanVar(value=False)
         self.menu_rows=[]
         ttk.Checkbutton(left,text="Create Loader Menu",variable=self.menu).grid(
-            row=10,column=0,columnspan=2,sticky="w",pady=(7,2))
+            row=10,column=0,sticky="w",pady=(7,2))
         self.menu_panel=ttk.Frame(left)
         self.menu_panel.columnconfigure(0,weight=1)
         self.menu.trace_add("write",self.toggle_menu)
@@ -167,6 +168,8 @@ class Builder:
         for i,c in enumerate(("#78e3ca","#f9bf79","#fb7aa4")):
             icon.create_rectangle(10+7*i,9,15+7*i,15,fill=c,outline="")
         tk.Label(top,text="T64Loader",fg=WHITE,bg=INK,font=("Segoe UI",19,"bold")).pack(side="left")
+        tk.Label(top,textvariable=self.version,fg="#78e3ca",bg=INK,
+                 font=("Segoe UI",10,"bold")).pack(side="left",padx=16)
         tk.Label(top,text="MAGIC DESK    /    CARTRIDGE BUILDER",fg="#bdc7e9",bg=INK,
                  font=("Segoe UI",9,"bold")).pack(side="right")
 
@@ -441,6 +444,8 @@ class Builder:
         self.go.configure(state="disabled")
         self.summary.set("")
         self.map.delete("all")
+        self.version.set("T64 export" if FORMATS[self.format.get()]=="t64" else
+                         tc.version_label(self.profile.get(),self.flags["drive8_fallback"].get()))
         try:
             source=self.source.get().strip()
             if source:

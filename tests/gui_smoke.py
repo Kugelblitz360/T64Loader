@@ -22,9 +22,15 @@ try:
         (game/"GAME.prg").write_bytes(b"\x00\x10\x60\xea")
         gui.select(game)
         gui.format.set("All three")
+        assert gui.preview() and "V6.0 compatible" in gui.version.get()
         assert not gui.settings()["drive8_fallback"]
-        gui.flags["drive8_fallback"].set(True)
+        root.update_idletasks()
+        switch=next(w for w in gui.program.master.winfo_children()
+                    if w.winfo_class()=="TCheckbutton" and w.cget("text")=="Drive 8 fallback")
+        assert switch.winfo_ismapped() and switch.master.grid_slaves(row=6,column=1)==[switch]
+        switch.invoke()
         assert gui.preview() and gui.settings()["drive8_fallback"]
+        assert "V6.1" in gui.version.get()
         gui.title.set("GUI DEMO")
         gui.launch.set("GAME")
         gui.pc.set("0x1000")

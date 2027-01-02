@@ -1,4 +1,6 @@
-# T64Loader V6
+# T64Loader V6.1
+
+Enable [Drive 8 fallback](drive8.md) for disk LOAD on misses and actual SAVE. The sizes and behaviour below describe V6.0 compatibility with fallback off. See the [release guide](releases.md) for V6.1 binaries.
 
 The original V6 package contains four 512-byte and six 768-byte cartridge prefixes. No PRG address or T64 is included. T64Loader_V6.bin uses the source defaults. T64Loader_V6_C128.bin changes only C128_FAST to 1.
 

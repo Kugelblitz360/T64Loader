@@ -24,6 +24,8 @@ jobs:
         run: node tools/menu.mjs --check
       - name: Check patchable templates
         run: node tools/templates.mjs --check
+      - name: Verify drive 8 release binaries
+        run: python3 tools/drive8_prefixes.py --check
       - name: Check directory packer
         run: python3 -m unittest discover -s tests -p 'test_*.py'
       - name: Verify published checksums
