@@ -13,11 +13,18 @@ def run(machine, profile):
     sp.run([exe("c1541"),"-format","test,01","d64","disk.d64","-write","hit.prg","hit"],**flags)
     games=Path("games")
     games.mkdir(exist_ok=True)
-    (games/"BOOT.prg").write_bytes(b"\x00\x20"+(ROOT/"build/test-drive8.bin").read_bytes())
+    code=bytearray((ROOT/"build/test-drive8.bin").read_bytes())
+    assert code[:3]==bytes.fromhex("58 a9 00")
+    code[2]=int(mdx)
+    (games/"BOOT.prg").write_bytes(b"\x00\x20"+code)
     (games/"HIT.prg").write_bytes(b"\x00\x31CC")
-    (games/"SCORE.prg").write_bytes(b"\x00\x32XX")
-    tc.build(games,Path("cart"),profile,autostart="BOOT",drive8_fallback=True,start_bank=10,force=True)
-    Path("test.mon").write_text('bsave "result" 0 3000 3005\nquit\n')
+    if mdx:
+        (games/"SCORE.seq").write_bytes(b"XX")
+    else:
+        (games/"SCORE.prg").write_bytes(b"\x00\x32XX")
+    (games/"SAVED.prg").write_bytes(b"\x00\x31ZZ")
+    tc.build(games,Path("cart"),profile,autostart="BOOT",disk_first=['SAVED','SCORE'],start_bank=10,force=True)
+    Path("test.mon").write_text('bsave "result" 0 3000 3008\nquit\n')
     args=[exe(machine),"-default","-console","-warp","+sound",standard,"-limitcycles","40000000",
           "-cartcrt","cart.crt","-8","disk.d64","-initbreak","0x4000","-moncommands","test.mon",
           "-logfile","test.log"]
@@ -28,8 +35,29 @@ def run(machine, profile):
     data=Path("result").read_bytes()
     disk=tc.collect(Path("disk.d64"),"channels")
     print(machine,profile,data,[(f.name,f.data[:4]) for f in disk],flush=True)
-    assert data==b"\x05BCB"+(b"C" if mdx else b"D")+b"\x04"
+    assert data[:7]==b"\x05BCB"+(b"C" if mdx else b"D")+b"\x04Z"
+    if mdx:
+        assert data[7:]==b"XQ"
     assert {f.name:f.data for f in disk}=={b"HIT":b"DD",b"SAVED":b"BC",b"SCORE":b"QRS"}
+
+def offline(machine,profile):
+    games=Path("games")
+    code=(ROOT/"build/test-drive8.bin").read_bytes()
+    end=code.index(bytes.fromhex("8d0630"))+3
+    (games/"BOOT.prg").write_bytes(b"\x00\x20"+code[:end]+b"\x4c\x00\x40"+code[end+3:])
+    tc.build(games,Path("offline"),profile,autostart="BOOT",disk_first=["SAVED"])
+    for kind in ("empty","disconnected"):
+        exe=vice/(machine+(".exe" if os.name=="nt" else ""))
+        args=[exe,"-default","-console","-warp","+sound",standard,"-limitcycles","20000000",
+              "-cartcrt","offline.crt","-initbreak","0x4000","-moncommands","offline.mon",
+              "-logfile","offline.log"]
+        if kind=="disconnected":
+            args+=["-drive8type","0"]
+        Path("offline.mon").write_text(f'bsave "{kind}" 0 3006 3006\nquit\n')
+        p=sp.run(args,timeout=60,capture_output=True,creationflags=getattr(sp,"CREATE_NO_WINDOW",0))
+        assert Path(kind).exists() and Path(kind).read_bytes()==b"Z",(machine,profile,kind,p.stderr[-200:])
+        print(machine,profile,kind,"default ok",flush=True)
+
 
 def rel_test(machine):
     folder=Path("reltest")
@@ -55,6 +83,8 @@ if __name__=="__main__":
                 try:
                     os.chdir(folder)
                     run(machine,profile)
+                    if profile in ('full','channels-fast'):
+                        offline(machine,profile)
                     if profile=="channels-fast":
                         rel_test(machine)
                 finally:

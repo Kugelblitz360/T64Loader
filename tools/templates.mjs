@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url'
 import { assemble } from './assemble.mjs'
 process.chdir(fileURLToPath(new URL('../', import.meta.url)))
 mkdirSync('build', { recursive: true })
+write('build/diskfirst.asm',read('src/diskfirst.asm'))
 const flags = ['C128_FAST','FLICKER','COLORRAMFIX','SECOND_ADDR','ENABLEDIRECTORY']
 const archive = {}
 const check = process.argv.includes('--check')
@@ -13,13 +14,14 @@ const families = ['compact','full','standard','mdx']
 for (const family of families) {
   const mdx = family === 'mdx'
   const source = read(mdx ? 'src/channels.asm' : 'src/T64Loader_V6.asm','utf8')
-  for (let mask=0; mask<64; mask++) {
+  for (let mask=0; mask<128; mask++) {
+    if ((mask & 96) === 64) continue // disk-first always includes fallback
     async function build(bank, count=10, address=0x33c) {
       const defs = Object.fromEntries(flags.map((k,i)=>[k,(mask>>i)&1]))
       defs.COMPILEFORBANK = bank
       defs.RAMSTART = address
       let code = source
-      const args = ['-DDRIVE8_FALLBACK='+((mask>>5)&1)]
+      const args = ['-DDISK_FIRST='+((mask>>6)&1),'-DDRIVE8_FALLBACK='+((mask>>5)&1)]
       if (mdx) {
         defs.MAX_CHANNELS = count
         for (const [k,v] of Object.entries(defs)) args.push('-D'+k+'='+v)

@@ -1,12 +1,26 @@
 *=$2000
     cli
+    lda #0                   ; test runner patches the MDX flag
+    sta $2ff0
     lda #0
     sta $3000
     sta $3001
     sta $3002
     sta $3003
     sta $3004
-    lda #$42
+    ; Before any disk save, the selected file must come from ROM.
+    lda #5
+    ldx #<saveName
+    ldy #>saveName
+    jsr $ffbd
+    jsr load
+    lda $3100
+    sta $3006
+    lda $2ff0
+    beq +
+    jsr readScore
+    sta $3007
++   lda #$42
     sta $3100
     lda #$43
     sta $3101
@@ -135,7 +149,11 @@ streams:
     jsr $ffcc
     lda #4
     jsr $ffc3
-    inc $3000
+    lda $2ff0
+    beq +
+    jsr readScore
+    sta $3008
++   inc $3000
     lda #7
     ldx #<absent
     ldy #>absent
@@ -151,3 +169,25 @@ writeName: !text "SCORE,S,W"
 readName: !text "SAVED,P,R"
 appendName: !text "SCORE,S,A"
 absent: !text "MISSING"
+
+readScore:
+    lda #5
+    ldx #8
+    ldy #5
+    jsr $ffba
+    lda #11
+    ldx #<scoreRead
+    ldy #>scoreRead
+    jsr $ffbd
+    jsr $ffc0
+    bcs +
+    ldx #5
+    jsr $ffc6
+    jsr $ffcf
+    pha
+    jsr $ffcc
+    lda #5
+    jsr $ffc3
+    pla
++   rts
+scoreRead: !text "0:SCORE,S,R"

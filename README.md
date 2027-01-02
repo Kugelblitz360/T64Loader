@@ -18,7 +18,7 @@ For the Python edition, open **T64Loader.pyw** from the [full V7.1 package](http
 
 ## Optional drive 8 fallback
 
-Enable **[Drive 8 fallback](docs/drive8.md)** or use `--drive8-fallback` to check the cartridge first for LOAD and send misses and SAVE to the disk. Choose **V7.1 · Loader + channels** for cartridge-first OPEN, disk writes and appends. Keep save filenames distinct from cartridge filenames. This option is off by default and requires rebuilding the cartridge with the updated builder.
+Enable **[Drive 8 fallback](docs/drive8.md)** or use `--drive8-fallback` to check the cartridge first for LOAD and send misses and SAVE to the disk. Choose **V7.1 · Loader + channels** for cartridge-first OPEN, disk writes and appends. For high scores, select **Prefer drive 8 for selected files** to use cartridge defaults until a save exists on disk. This option is off by default and requires rebuilding the cartridge with the updated builder. The per-file option is a preview and is not included in the published V6.1 and V7.1 downloads.
 
 ## Loader menu in VICE
 

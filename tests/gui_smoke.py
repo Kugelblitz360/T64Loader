@@ -31,6 +31,14 @@ try:
         switch.invoke()
         assert gui.preview() and gui.settings()["drive8_fallback"]
         assert "V6.1" in gui.version.get()
+        root.update_idletasks()
+        assert gui.disk_names.winfo_ismapped() and gui.disk_names.get(0)=="GAME"
+        gui.disk_names.selection_set(0)
+        assert gui.settings()["disk_first"]==["GAME"]
+        switch.invoke()
+        assert gui.preview() and not gui.settings().get("disk_first")
+        switch.invoke()
+        assert gui.preview() and gui.settings()["disk_first"]==["GAME"]
         gui.title.set("GUI DEMO")
         gui.launch.set("GAME")
         gui.pc.set("0x1000")
@@ -42,6 +50,7 @@ try:
         tape=game.with_suffix(".t64")
         data=tape.read_bytes()
         gui.select(tape)
+        assert gui.preferred_names()==[]
         gui.kind.set("mdx")
         gui.change_kind()
         gui.bank.set("A")

@@ -2,7 +2,8 @@
 ; Assemble directly with ACME. Append a page-aligned MDX directory with t64cart.py.
 ; All private resident code and data live in the cassette buffer.
 !ifndef C128_FAST { C128_FAST = 0 } ; ACME -DC128_FAST=1 for accelerated LOAD
-!ifndef DRIVE8_FALLBACK { DRIVE8_FALLBACK = 0 }
+!ifndef DISK_FIRST { DISK_FIRST = 0 }
+!ifndef DRIVE8_FALLBACK { DRIVE8_FALLBACK = DISK_FIRST }
 ; The stock file table also holds real device 8 files in hybrid mode.
 ; Use a private device marker for ROM streams and selected I/O.
 !if DRIVE8_FALLBACK {
@@ -779,8 +780,14 @@ compareByte:
     cpy #15
     bne compare
 matched:
+!if DISK_FIRST {
+    ldx offset
+    ldy nameLen
+    jmp preferDisk
+} else {
     clc
     rts
+}
 nextSlot:
     inc offset
     bne scanEntry
@@ -1243,7 +1250,12 @@ missingText: !text "62,FILE NOT FOUND",0
 protectText: !text "26,WRITE PROTECT ON",0
 recordText:  !text "50,RECORD NOT PRESENT",0
 byteText:    !text "51,OVERFLOW IN RECORD",0
-!align 255,248,0
+!if DISK_FIRST {
+nameBase = 0
+    !source "diskfirst.asm"
+} else {
+    !align 255,248,0
+}
 !text "MDX2MIR1"
 directory:
 !if directory > $9f00 { !error "No space for directory" }

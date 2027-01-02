@@ -141,6 +141,21 @@ class Builder:
         self.map.bind("<Configure>",self.schedule)
         tk.Label(right,textvariable=self.summary,fg=INK,justify="left",bg=WHITE,anchor="w",
                  font=("Segoe UI",9)).grid(row=6,column=0,columnspan=2,sticky="ew")
+        self.priority=ttk.Frame(right)
+        self.priority.grid(row=7,column=0,columnspan=2,sticky="ew",pady=(8,0))
+        self.priority.columnconfigure(0,weight=1)
+        self.text(self.priority,"Prefer drive 8 for selected files",10).grid(row=0,column=0,sticky="w")
+        self.text(self.priority,"Click to toggle. Missing on disk? Use the cartridge.",9).grid(
+            row=1,column=0,columnspan=2,sticky="w",pady=(2,5))
+        self.disk_names=tk.Listbox(self.priority,height=5,selectmode="multiple",exportselection=False,
+            bg=WHITE,fg=INK,selectbackground=PURPLE,selectforeground=WHITE,font=("Consolas",10),
+            activestyle="none",highlightthickness=1,highlightbackground=LINE,relief="flat")
+        self.disk_names.grid(row=2,column=0,sticky="ew")
+        scroll=ttk.Scrollbar(self.priority,command=self.disk_names.yview)
+        scroll.grid(row=2,column=1,sticky="ns")
+        self.disk_names.configure(yscrollcommand=scroll.set)
+        self.disk_names.bind("<<ListboxSelect>>",self.schedule)
+        self.priority.grid_remove()
         for var in (self.output,self.title,self.profile,self.format,self.limit,self.size,self.bank,
                     self.ram,self.launch,self.pc,self.force,*self.flags.values()):
             var.trace_add("write",self.schedule)
@@ -241,6 +256,7 @@ class Builder:
             self.previous_prg=self.launch.get()
         self.cache=None
         self.menu_entries([])
+        self.disk_names.delete(0,"end")
         self.skipped=[]
         self.report.pack_forget()
         self.program.configure(values=[AUTO],state="disabled")
@@ -346,6 +362,13 @@ class Builder:
             old=self.cache
             self.cache=(path,files,ignore)
             self.menu_entries(files)
+            selected_names=set(self.preferred_names())
+            self.disk_names.delete(0,"end")
+            for i,f in enumerate(files):
+                name=f.name.decode()
+                self.disk_names.insert("end",name)
+                if name in selected_names:
+                    self.disk_names.selection_set(i)
             if ignore and old is None and self.kind.get()=="v6" and (
                     path.suffix.lower() in (".d64",".d81") or any(not f.prg for f in files)):
                 self.kind.set("mdx")
@@ -374,6 +397,9 @@ class Builder:
         self.status.set(text)
         self.note.configure(fg=color)
 
+    def preferred_names(self):
+        return [self.disk_names.get(i) for i in self.disk_names.curselection()]
+
     def settings(self):
         profile=self.profile.get()
         spec=None
@@ -396,6 +422,8 @@ class Builder:
                     raise ValueError(f"Enter a hexadecimal JMP address for {name}.") from None
             options.update(menu=True,menu_addresses=addresses)
         options.update({name:var.get() for name,var in self.flags.items()})
+        if options["drive8_fallback"] and options["format"]!="t64":
+            options["disk_first"]=self.preferred_names()
         return options
 
     def draw(self,start,ram,mdx):
@@ -453,9 +481,13 @@ class Builder:
                 files=self.scan(path)
             self.address.configure(state="disabled" if self.launch.get()==AUTO else "normal")
             opt=self.settings()
+            if "disk_first" in opt:
+                self.priority.grid()
+            else:
+                self.priority.grid_remove()
             profile=opt["profile"]
             prefix,ram,_=tc.configure(profile,opt["max_channels"],opt["start_bank"],
-                ram_start=opt["ram_start"],**{k:opt[k] for k in tc.FEATURES})
+                ram_start=opt["ram_start"],disk_first=opt.get("disk_first"),**{k:opt[k] for k in tc.FEATURES})
             tape=opt["format"]=="t64"
             self.go.configure(text="Export tape" if tape else "Build cartridge")
             self.draw(opt["ram_start"],0 if tape else ram,profile in tc.CHANNELS)
@@ -478,6 +510,10 @@ class Builder:
                 self.summary.set(description+f"    /    {len(files)} of {slots} files\n"
                                  f"Banks ${first:02X}–${last:02X}    /    {size//1024} KiB segment")
             status="Ready to write "+"  +  ".join(p.name for p in paths.values())
+            if opt.get("disk_first"):
+                status+=". Disk first: "+", ".join(opt["disk_first"][:3])
+                if len(opt["disk_first"])>3:
+                    status+=f" (+{len(opt['disk_first'])-3})"
             if not tape and opt["ram_start"]>=0x800:
                 status+=". Reserve this RAM in your program and check runtime destinations."
             self.notice(status)

@@ -14,6 +14,8 @@ Run **T64Loader.exe** from the standalone Windows x64 ZIP. For the Python editio
 
 Select **[Drive 8 fallback](drive8.md)** after selecting your profile. The header identifies V6.1 or V7.1 with fallback enabled and V6.0 or V7.0 compatibility with it disabled. Fallback is off by default. **SAVE only writes to disk with fallback enabled.** See the [release guide](releases.md) for downloads and original versions.
 
+After enabling fallback, click a filename in **Prefer drive 8 for selected files** under the memory map. Use this for high scores or preferences supplied with cartridge defaults. Click again to deselect. See [disk priority](drive8.md#prefer-drive-8-for-selected-files).
+
 ## Directory art
 
 Select **Ignore warnings** next to Overwrite to skip entries with names that cannot be converted, PRGs starting below $0400 and files with fewer than two payload bytes. This is off by default. Switching it on rescans the current folder or image and updates the autostart choices. Click the **skipped** count near Build to review the entries and reasons. Omitted entries are excluded from all outputs, including the T64 export. Check the list because a real program might need a skipped file.

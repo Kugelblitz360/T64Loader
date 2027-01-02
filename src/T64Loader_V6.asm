@@ -2,7 +2,8 @@
 ; acme -f plain -o T64Loader_V6.bin T64Loader_V6.asm
 ; Append the T64 directly, then use cartconv -t md -p. Stock C64 ROMs.
 ; See V6 notes for placement limits and C128 timing.
-!ifndef DRIVE8_FALLBACK { DRIVE8_FALLBACK = 0 }
+!ifndef DISK_FIRST { DISK_FIRST = 0 }
+!ifndef DRIVE8_FALLBACK { DRIVE8_FALLBACK = DISK_FIRST }
 RAMSTART        = $033c            ; the RAM part of the loader goes here
 COMPILEFORBANK  = $00              ; change here for the loader to live in a different bank
 
@@ -173,7 +174,13 @@ COPYLOADER:
 ; Walk only the first ROM window. Skip unused entries, retain prefix matching.
 search:
     ldx COUNT
+!if DISK_FIRST {
+    bne +
+    jmp failed
++
+} else {
     beq miss
+}
     cpx #(($a000-DIR)/32)+1
     bcs miss
     lda COUNT+1
@@ -211,7 +218,11 @@ compare:
     dey
     cpy #16
     bcs -
+!if DISK_FIRST {
+    jmp namedMatch
+} else {
     bcc found
+}
 !if ENABLEDIRECTORY {
 row:
     ldy #16
@@ -549,6 +560,26 @@ rawEnd:
         !if names+16 > $0400 { !error "Cassette buffer overflow" }
     }
 }
+!if DISK_FIRST {
+namedMatch:
+    lda COUNT
+    sec
+    stx $93
+    sbc $93
+    tax
+    inx
+    ldy $b7
+    jsr preferDisk
+    bcs +
+    jmp found
++   jmp diskLoad
+}
+!if DISK_FIRST {
+nameBase = 16
+    !source "diskfirst.asm"
+    !fill 8,0
+} else {
 !if rawEnd > $8300 { !error "Stub exceeds 768 bytes" }
 !align 255,0,0
+}
 TAPESTART:

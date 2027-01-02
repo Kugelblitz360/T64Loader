@@ -252,7 +252,7 @@ def catalogue(files, title):
 
 def aligned_image(loader, files, title, start_bank=0, pc=None):
     """Native Magic Desk index. Slot zero is the catalogue and boot descriptor."""
-    if loader[-8:] != TAG or len(loader) not in (2048, 2304):
+    if loader[-8:] != TAG or len(loader) not in (2048, 2304, 2560):
         raise ValueError("expected the matching MDX2MIR1 channel loader")
     n = len(files) + 1
     if n > 255 or len(loader) + n * INDEX.size > BANK:
@@ -374,7 +374,7 @@ def version_label(profile, fallback):
     return family + (".1  ·  Drive 8 fallback" if fallback else ".0 compatible  ·  Fallback off")
 
 
-def configure(profile, max_channels=None, start_bank=0, pc=None, ram_start=0x033c, **options):
+def configure(profile, max_channels=None, start_bank=0, pc=None, ram_start=0x033c, disk_first=None, **options):
     if profile not in DEFAULTS or not 0 <= start_bank <= 127:
         raise ValueError("unknown profile or start bank outside 0..127")
     mdx = profile in CHANNELS
@@ -385,6 +385,10 @@ def configure(profile, max_channels=None, start_bank=0, pc=None, ram_start=0x033
         bit = 1 << FEATURES.index(name)
         if value is not None:
             mask = mask | bit if value else mask & ~bit
+    if disk_first:
+        if options.get("drive8_fallback") is False:
+            raise ValueError("Disk-first files require drive 8 fallback.")
+        mask |= 96
     family = "mdx" if mdx else ("standard" if profile == "fast" else profile)
     key = f"{family}-{mask}-{int(bool(start_bank))}"
     raw, ram, banks, slots, auto, words, dispatch = templates()[key]
@@ -586,10 +590,19 @@ def loader_menu(files, label, addresses=None):
 
 def prepare(folder, base, profile="compact", title="T64LOADER", force=False, max_channels=None,
           *, start_bank=0, format="both", size=None, autostart=None, info=False, ram_start=0x033c, cached=None,
-          ignore_warnings=False, skipped=None, menu=False, menu_addresses=None, **options):
+          ignore_warnings=False, skipped=None, menu=False, menu_addresses=None, disk_first=None, **options):
     files = collect(folder, profile, ignore_warnings, skipped) if cached is None else list(cached)
     if profile not in CHANNELS and any(not f.prg for f in files):
         raise ValueError("Choose Loader + channels for SEQ or REL files.")
+    preferred = {encoded(name, 16) for name in (disk_first or [])}
+    if preferred:
+        if format == "t64":
+            raise ValueError("Disk-first preferences require CRT or BIN output.")
+        unknown = preferred.difference(f.name for f in files)
+        if unknown:
+            raise ValueError("Unknown cartridge filename: " + min(unknown).decode())
+        if any(b"=" in name or name.startswith((b"#", b"@")) for name in preferred):
+            raise ValueError("Disk-first names must be literal DOS filenames without = or leading # or @.")
     label = encoded(title, 24)
     if menu:
         if autostart is not None:
@@ -600,11 +613,20 @@ def prepare(folder, base, profile="compact", title="T64LOADER", force=False, max
         pc = 0x080d
     else:
         pc = choose_start(files, autostart)
-    loader, ram, mask = configure(profile, max_channels, start_bank, pc, ram_start, **options)
+    loader, ram, mask = configure(profile, max_channels, start_bank, pc, ram_start, disk_first=preferred, **options)
     mdx = profile in CHANNELS
     slots = (min(254, (BANK-len(loader))//24-1) if mdx else (BANK-len(loader)-64)//32)
     if len(files) > slots and format != "t64":
         raise ValueError(f"{profile}: directory has {len(files)} entries, maximum {slots}")
+    if preferred:
+        # Use the final directory order, after menu insertion or autostart reordering.
+        bits = bytearray(32)
+        for i, f in enumerate(files, 1):
+            if f.name in preferred:
+                bits[i // 8] |= 1 << (i % 8)
+        if any(loader[-40:-8]):
+            raise ValueError("Invalid disk-first template")
+        loader = loader[:-40] + bits + loader[-8:]
     if len(files) > 63 and cached is None and sys.stderr is not None:
         print("Warning: more than 63 entries exceeds legacy C64S limits.", file=sys.stderr)
     image = tape(files, label)
@@ -632,6 +654,8 @@ def prepare(folder, base, profile="compact", title="T64LOADER", force=False, max
         if info:
             flags = ", ".join(name.replace("_", "-") for i, name in enumerate(FEATURES) if mask & (1<<i))
             print(version_label(profile, bool(mask & 32)))
+            if preferred:
+                print("Disk first: " + ", ".join(sorted(n.decode() for n in preferred)))
             print(f"{profile} | {flags or 'no optional features'} | {len(files)}/{slots} files")
             print(f"Prefix {len(loader)} B | RAM {ram} B (${ram_start:04X}-${ram_start+ram-1:04X})")
             if mdx:
@@ -678,6 +702,8 @@ def main():
                         help="both = T64 and CRT (default), BIN = bank-aligned segment")
     parser.add_argument("--size", type=capacity, help="physical ROM capacity in KiB (64..1024, power of two)")
     parser.add_argument("--autostart", help="PRG name[:address], default address is its load address")
+    parser.add_argument("--disk-first", action="append", metavar="NAME",
+                        help="prefer drive 8 for this cartridge filename (repeatable, enables fallback)")
     parser.add_argument("--menu", action="store_true", help="autostart a generated menu of up to seven PRGs")
     parser.add_argument("--info", action="store_true", help="report layout while building")
     for option, description in zip(FEATURES, ("2 MHz bulk LOAD", "border on bank crossing",
