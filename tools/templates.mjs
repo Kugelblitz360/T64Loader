@@ -13,13 +13,13 @@ const families = ['compact','full','standard','mdx']
 for (const family of families) {
   const mdx = family === 'mdx'
   const source = read(mdx ? 'src/channels.asm' : 'src/T64Loader_V6.asm','utf8')
-  for (let mask=0; mask<32; mask++) {
+  for (let mask=0; mask<64; mask++) {
     async function build(bank, count=10, address=0x33c) {
       const defs = Object.fromEntries(flags.map((k,i)=>[k,(mask>>i)&1]))
       defs.COMPILEFORBANK = bank
       defs.RAMSTART = address
       let code = source
-      const args = []
+      const args = ['-DDRIVE8_FALLBACK='+((mask>>5)&1)]
       if (mdx) {
         defs.MAX_CHANNELS = count
         for (const [k,v] of Object.entries(defs)) args.push('-D'+k+'='+v)
@@ -38,7 +38,7 @@ for (const family of families) {
       await assemble([...args,'-f','plain','-o','template.bin','-l','template.sym','template.asm'])
       const bin = read('build/template.bin')
       const sy = Object.fromEntries([...read('build/template.sym','utf8').matchAll(/^\s*(\w+)\s*=\s*\$([a-f0-9]+)/gmi)].map(m=>[m[1],parseInt(m[2],16)]))
-      const ram = (mdx ? sy.ramEnd : sy.names+16)-address
+      const ram = (mdx ? sy.ramEnd : Math.max(sy.endRam,sy.names+16))-address
       if (!(ram>0 && ram<=196) || (mdx && ram!==85+4*count)) throw Error('bad footprint')
       const auto = mdx ? [] : [sy.autoCheck-0x8000,sy.image-0x8000+sy.target-sy.RAMSTART+1,sy.launch]
       if(auto.some(n=>!Number.isInteger(n))) throw Error('missing autostart label')

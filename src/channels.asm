@@ -2,6 +2,14 @@
 ; Assemble directly with ACME. Append a page-aligned MDX directory with t64cart.py.
 ; All private resident code and data live in the cassette buffer.
 !ifndef C128_FAST { C128_FAST = 0 } ; ACME -DC128_FAST=1 for accelerated LOAD
+!ifndef DRIVE8_FALLBACK { DRIVE8_FALLBACK = 0 }
+; The stock file table also holds real device 8 files in hybrid mode.
+; Use a private device marker for ROM streams and selected I/O.
+!if DRIVE8_FALLBACK {
+    cartDevice = $80
+} else {
+    cartDevice = 8
+}
 !ifndef MAX_CHANNELS { MAX_CHANNELS = 10 }
 !if MAX_CHANNELS < 1 { !error "Need at least one channel" }
 !if MAX_CHANNELS > 10 { !error "KERNAL supports ten channels" }
@@ -306,7 +314,11 @@ install:
     rts
 vectors:
     !word vOpen,vClose,vInput,vOutput,vClear,vRead,vWrite,$f6ed,vGet,vAll
+!if DRIVE8_FALLBACK {
+    !word $fe66,vLoad,$f5ed     ; stock SAVE, no cartridge mapping
+} else {
     !word $fe66,vLoad,vSave
+}
 
 ; X is an offset in steps of three, so the handler table has a pad byte.
 handlers:
@@ -348,11 +360,12 @@ tail:
     sta action
     jmp restore
 
-; Latched input index is valid only when $99=8. Output 8 always means SA 15.
+; Only cartDevice selects a resident stream. Leave real IEC I/O to the KERNAL.
 chOpen:
     lda $ba
     cmp #8
     beq +
+diskOpen:
     ldx #<$f34a
     ldy #>$f34a
     jmp foreign
@@ -363,6 +376,14 @@ already:
     lda #2
     sec
     rts
+!if DRIVE8_FALLBACK {
++   lda $b9
+    cmp #1                    ; implicit device 8 write
+    beq diskOpen
+    and #15
+    cmp #15
+    bne chFile                ; only reserve a local SA after lookup
+} else {
 +   ldx nopen
     cpx #MAX_CHANNELS
     bcc +
@@ -370,10 +391,37 @@ already:
     sec
     rts
 +   lda $b9
+}
     jsr findSA
     bcc already
     cmp #$6f             ; failed findSA leaves normalized SA in A
     bne chFile
+!if DRIVE8_FALLBACK {
+    ; A command channel belongs to the disk unless a cartridge REL is open.
+    ; Explicit DOS commands other than binary P go to the disk.
+    lda $b7
+    beq relCheck
+    ldy #0
+    ldx #0
+    jsr getName
+    cmp #$50
+    bne diskOpen
+relCheck:
+    ldx nopen
+-   dex
+    bmi diskOpen
+    lda fat,x
+    cmp #cartDevice
+    bne -
+    lda sat,x
+    cmp #$6f
+    beq -
+    jsr meta
+    lda rec
+    beq -
+    jsr checkRoom
+    bcs tooMany
+}
     lda $b7
     beq register
     cmp #7
@@ -391,13 +439,34 @@ already:
 badCommand:
     jsr syntax
     beq register
+!if DRIVE8_FALLBACK {
+checkRoom:
+    ldx nopen
+    cpx #MAX_CHANNELS
+    rts
+tooMany:
+    lda #1
+    sec
+    rts
+}
 chFile:
     jsr lookup
+!if DRIVE8_FALLBACK {
+    bcc +
+    jmp diskOpen
++   lda $b9
+    jsr findSA
+    bcs +
+    jmp already
++   jsr checkRoom
+    bcs tooMany
+} else {
     bcc +
     lda #4
     sec
     rts
 +   ldx nopen
+}
     lda offset
     sta slot,x
     ldy #recordSize
@@ -414,7 +483,7 @@ register:
     ldx nopen
     lda $b8
     sta lat,x
-    lda #8
+    lda #cartDevice
     sta fat,x
     lda $b9
     and #15
@@ -432,7 +501,7 @@ findSA:
     cmp sat,x
     bne -
     ldy fat,x
-    cpy #8
+    cpy #cartDevice
     bne -
     clc
     rts
@@ -452,7 +521,7 @@ findCart:
     jsr findLF
     bcs noLF
     lda fat,x
-    cmp #8
+    cmp #cartDevice
     bne noLF
     lda sat,x
     and #15
@@ -462,7 +531,7 @@ chClose:
     jsr findLF
     bcs stockClose
     lda fat,x
-    cmp #8
+    cmp #cartDevice
     beq localClose
     ; A stock CLOSE moves the last file into the vacated table entry too.
     ldy nopen
@@ -519,7 +588,7 @@ chInput:
     cmp #15
     beq +
     jsr prime
-+   lda #8
++   lda #cartDevice
     sta $99
     bne channelReady
 chOutput:
@@ -534,7 +603,7 @@ chOutput:
     lda #7
     sec
     rts
-+   lda #8
++   lda #cartDevice
     sta $9a
     lda #0
     sta cmdLen
@@ -554,14 +623,14 @@ chClear:
     jmp foreign
 clearIn:
     lda $99
-    cmp #8
+    cmp #cartDevice
     bne +
     lda #0
     sta $99
 +   rts
 clearOut:
     lda $9a
-    cmp #8
+    cmp #cartDevice
     bne +
     lda #3
     sta $9a
@@ -631,11 +700,11 @@ suffix:
     cmp #$2c
     beq suffix
 notName:
-    jsr missing
+!if DRIVE8_FALLBACK = 0 { jsr missing }
     sec
     rts
 writeDenied:
-    jsr protect
+!if DRIVE8_FALLBACK = 0 { jsr protect }
     sec
     rts
 nameDone:
@@ -761,7 +830,17 @@ load:
     sta $90
     sta $93
     jsr loadName
+!if DRIVE8_FALLBACK {
+    bcc +
+    lda $b7                   ; boot calls load directly without invoke
+    beq loadFail
+    ldx #<$f4a5
+    ldy #>$f4a5
+    jmp foreign
++
+} else {
     bcs loadFail
+}
     ; Borrow KERNAL's $ac/$ad for the destination during LOAD only.
     lda $ac
     pha
@@ -936,7 +1015,7 @@ chRead:
     ldx #<$f157
 inputService:
     lda $99
-    cmp #8
+    cmp #cartDevice
     beq fromCart
     ldy #>$f157
     jmp foreign
@@ -1022,7 +1101,7 @@ lastByte:
 
 chWrite:
     lda $9a
-    cmp #8
+    cmp #cartDevice
     beq +
     ldx #<$f1ca
     ldy #>$f1ca
@@ -1131,7 +1210,7 @@ haveByte:
     cpx inIndex
     bne okJump
     lda $99
-    cmp #8
+    cmp #cartDevice
     bne okJump
     jsr prime
 okJump:

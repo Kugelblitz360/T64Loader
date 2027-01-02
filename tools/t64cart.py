@@ -350,7 +350,7 @@ def write(path, content, force):
 
 
 SIZES = tuple(65536 << i for i in range(5))
-FEATURES = ("c128_fast", "flicker", "color_ram", "second_address", "directory")
+FEATURES = ("c128_fast", "flicker", "color_ram", "second_address", "directory", "drive8_fallback")
 DEFAULTS = dict(compact=0, standard=0, fast=1, full=31, channels=16, **{"channels-fast": 17})
 
 
@@ -674,7 +674,8 @@ def main():
     parser.add_argument("--menu", action="store_true", help="autostart a generated menu of up to seven PRGs")
     parser.add_argument("--info", action="store_true", help="report layout while building")
     for option, description in zip(FEATURES, ("2 MHz bulk LOAD", "border on bank crossing",
-            "map colour RAM for colour-only loads", "relocate SA 0 loads", "enable $ directory")):
+            "map colour RAM for colour-only loads", "relocate SA 0 loads", "enable $ directory",
+            "try drive 8 on misses and use real disk writes")):
         parser.add_argument("--"+option.replace("_", "-"), action=argparse.BooleanOptionalAction,
                             help=description+" (default from profile)")
     parser.add_argument("--title", default="T64LOADER", help="up to 24 PETSCII characters")

@@ -16,6 +16,10 @@ Choose **Loader only · V6** for KERNAL LOAD or **Loader + channels** for experi
 
 For the Python edition, open **T64Loader.pyw** from the [full V7 package](https://github.com/Kugelblitz360/T64Loader/releases/download/V7/T64Loader_V7_Full.zip) with Python 3.10+ and Tk.
 
+## Optional drive 8 fallback
+
+Enable **[Drive 8 fallback](docs/drive8.md)** or use `--drive8-fallback` to check the cartridge first for LOAD and send misses and SAVE to the disk. Choose **Loader + channels** for cartridge-first OPEN, disk writes and appends. Keep save filenames distinct from cartridge filenames. This option is off by default and requires rebuilding the cartridge with this branch's builder.
+
 ## Loader menu in VICE
 
 Select **[Create Loader Menu](docs/desktop.md#create-loader-menu)** or use `--menu` to generate a separate autostart PRG. Review the suggested entry addresses for the first seven programs before building.

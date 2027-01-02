@@ -176,7 +176,7 @@ class Packer(unittest.TestCase):
 
     def test_features_and_ram(self):
         for profile in tc.DEFAULTS:
-            for mask in range(32):
+            for mask in range(1 << len(tc.FEATURES)):
                 flags = {k: bool(mask & (1<<i)) for i,k in enumerate(tc.FEATURES)}
                 for bank in (0,1,127):
                     loader,ram,actual = tc.configure(profile, start_bank=bank, **flags)

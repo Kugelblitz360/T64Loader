@@ -22,6 +22,9 @@ try:
         (game/"GAME.prg").write_bytes(b"\x00\x10\x60\xea")
         gui.select(game)
         gui.format.set("All three")
+        assert not gui.settings()["drive8_fallback"]
+        gui.flags["drive8_fallback"].set(True)
+        assert gui.preview() and gui.settings()["drive8_fallback"]
         gui.title.set("GUI DEMO")
         gui.launch.set("GAME")
         gui.pc.set("0x1000")

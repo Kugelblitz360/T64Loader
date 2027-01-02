@@ -11,7 +11,7 @@ WARN = "#ad352e"
 AUTO = "Automatic (!HHHH)"
 FORMATS = {"CRT   ·   Cartridge": "crt", "BIN   ·   Raw segment": "bin",
            "T64   ·   Tape only": "t64", "CRT + T64": "both", "All three": "all"}
-FEATURE_LABELS = ["C128  2 MHz", "Border flicker", "Colour RAM", "SA 0 relocation", "Directory ($)"]
+FEATURE_LABELS = ["C128  2 MHz", "Border flicker", "Colour RAM", "SA 0 relocation", "Directory ($)","Drive 8 fallback"]
 
 
 class Builder:
@@ -408,6 +408,8 @@ class Builder:
         text(width,12,f"{196-(ram if inside else 0)} of 196 bytes free",MINT,"e")
         parts=([("Entry & exit code",71),("Shared state",14),("Channel slots",ram-85)]
                if mdx else [("Resident code",ram-16),("Filename",16)])
+        if not mdx and self.flags["drive8_fallback"].get():
+            parts=[("Boot / filename",16),("Resident code",ram-16)]
         if ram==0:
             parts=[]
         def x(addr):

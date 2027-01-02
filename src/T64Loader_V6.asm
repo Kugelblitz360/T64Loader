@@ -2,6 +2,7 @@
 ; acme -f plain -o T64Loader_V6.bin T64Loader_V6.asm
 ; Append the T64 directly, then use cartconv -t md -p. Stock C64 ROMs.
 ; See V6 notes for placement limits and C128 timing.
+!ifndef DRIVE8_FALLBACK { DRIVE8_FALLBACK = 0 }
 RAMSTART        = $033c            ; the RAM part of the loader goes here
 COMPILEFORBANK  = $00              ; change here for the loader to live in a different bank
 
@@ -27,11 +28,14 @@ ptr = $ae                          ; becomes exclusive end on success
 } else {
 ptr = $c1                          ; tape scratch, leave $bb and $ae/$af alone
 }
+; The short reset path can reach the IEC bus while a 1541 is still resetting.
+; Use normal KERNAL RAM initialization for disk-enabled cartridges.
+quickInit = ALT_CRT_INIT & (1-DRIVE8_FALLBACK)
 * = $8000
     !word COLDSTART,WARMSTART
     !byte $c3,$c2,$cd,$38,$30
 
-!if ALT_CRT_INIT {
+!if quickInit {
 VICINIT:
     !byte $00,$0b,$00,$00,$00,$00,$c8,$00   ; $d010-$d017
     !byte $15,$71,$f0,$00,$00,$00,$00,$00   ; $d018-$d01f
@@ -43,7 +47,7 @@ COLDSTART:
     cld
     ldx #$ff
     txs
-!if ALT_CRT_INIT {
+!if quickInit {
     lda #8
     sta $d016
     lda #0
@@ -156,10 +160,12 @@ COPYLOADER:
     sta $0330
     lda #>entry
     sta $0331
+!if DRIVE8_FALLBACK = 0 {
     lda #<save
     sta $0332
     lda #>save
     sta $0333
+}
     plp
     rts
 
@@ -242,6 +248,10 @@ next:
     lda names
     cmp #$24
     beq listed
+}
+!if DRIVE8_FALLBACK {
+    ; Only an exhausted search delegates. A bad entry or unsafe load fails.
+    jmp diskLoad
 }
 miss:
     jmp failed
@@ -375,6 +385,8 @@ launch:
     bcs bootBasic      ; never jump into a failed load
 target:
     jmp $ffff
+} else {
+!if DRIVE8_FALLBACK { !fill 9,0 } ; keep room for the filename
 }
 bootBasic:
     jsr off
@@ -389,7 +401,11 @@ entry:
     ldy $b7
     beq mapped
     cpy #17
+!if DRIVE8_FALLBACK {
+    bcs longName
+} else {
     bcs reject
+}
 -   dey
     lda ($bb),y
     sta names,y
@@ -406,6 +422,16 @@ mapped:
 }
     stx $de00        ; X still zero from LOAD for bank 0
     jmp search
+!if DRIVE8_FALLBACK {
+diskLoad:
+    jsr off
+    pla
+    sta $01
+longName:
+    plp
+    lda #0
+    jmp $f4a5                 ; KERNAL already saved X/Y at $c3/$c4
+}
     ; The speed byte is present only after entering the copy loop.
 bankOverflow:
 !if C128_FAST {
@@ -504,7 +530,14 @@ off:
     sta $de00
     rts
 endRam:
-names = endRam
+!if DRIVE8_FALLBACK {
+    ; Once boot completes the launch and BASIC stubs are dead. The initial
+    ; nameless autoload writes only names[0], the already executed TYA.
+    names = RAMSTART
+    !if entry < names+16 { !error "Need 16 reusable boot bytes" }
+} else {
+    names = endRam
+}
 }
 rawEnd:
 !if COMPILEFORBANK > 127 { !error "Magic Desk bank must be 0..127" }
@@ -512,6 +545,7 @@ rawEnd:
 !if endRam-RAMSTART > 255 { !error "Installer exceeds 255 bytes" }
 !if RAMSTART >= $033c {
     !if RAMSTART < $0400 {
+        !if endRam > $0400 { !error "Resident overflow" }
         !if names+16 > $0400 { !error "Cassette buffer overflow" }
     }
 }
