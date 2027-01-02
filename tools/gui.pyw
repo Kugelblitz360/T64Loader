@@ -17,7 +17,7 @@ FEATURE_LABELS = ["C128  2 MHz", "Border flicker", "Colour RAM", "SA 0 relocatio
 class Builder:
     def __init__(self, root):
         self.root = root
-        root.title("T64Loader V6.1 + V7.1   /   Magic Desk cartridge builder")
+        root.title("T64Loader V6.2 + V7.2   /   Magic Desk cartridge builder")
         root.configure(bg=PAPER)
         self.pending = None
         self.cache = None
@@ -98,7 +98,7 @@ class Builder:
         for pane in (left,right):
             pane.columnconfigure(0,weight=1,uniform="a")
             pane.columnconfigure(1,weight=1,uniform="a")
-        for col,(label,key) in enumerate([("V6.1  ·  Loader only","v6"),("V7.1  ·  Loader + channels","mdx")]):
+        for col,(label,key) in enumerate([("V6.2  ·  Loader only","v6"),("V7.2  ·  Loader + channels","mdx")]):
             tk.Radiobutton(left,text=label,variable=self.kind,value=key,command=self.change_kind,
                            indicatoron=False,relief="flat",offrelief="flat",bg=PAPER,fg=INK,
                            selectcolor=TINT,activebackground=TINT,font=("Segoe UI",10,"bold"),
@@ -473,7 +473,8 @@ class Builder:
         self.summary.set("")
         self.map.delete("all")
         self.version.set("T64 export" if FORMATS[self.format.get()]=="t64" else
-                         tc.version_label(self.profile.get(),self.flags["drive8_fallback"].get()))
+                         tc.version_label(self.profile.get(),self.flags["drive8_fallback"].get(),
+                                          self.preferred_names()))
         try:
             source=self.source.get().strip()
             if source:
@@ -481,6 +482,8 @@ class Builder:
                 files=self.scan(path)
             self.address.configure(state="disabled" if self.launch.get()==AUTO else "normal")
             opt=self.settings()
+            if opt["format"]!="t64":
+                self.version.set(tc.version_label(opt["profile"],opt["drive8_fallback"],opt.get("disk_first")))
             if "disk_first" in opt:
                 self.priority.grid()
             else:

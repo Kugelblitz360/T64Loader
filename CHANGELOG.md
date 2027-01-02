@@ -1,6 +1,13 @@
 # Changelog
 
-## [V6.1 and V7.1](docs/releases.md)
+## [V6.2 and V7.2](docs/releases.md)
+
+- Prefer drive 8 for selected cartridge filenames on LOAD and, with MDX, read OPEN. Fall back to the original cartridge copy when the disk copy is missing.
+- Add a multi-select filename list, the repeatable `--disk-first` option and a live compatibility label.
+- Keep all 512 existing templates and add 256 disk-first variants without using additional resident RAM.
+- Include a score demo, sample disk and updated Windows and VICE screenshots.
+
+## [V6.1 and V7.1](https://github.com/Kugelblitz360/T64Loader/blob/V7.1/docs/releases.md)
 
 - Add optional drive 8 fallback and disk SAVE for both families. V7.1 also supports concurrent cartridge and disk streams, write and append.
 - Display the active compatibility mode in the shared builder. Preserve all original fallback-off templates.

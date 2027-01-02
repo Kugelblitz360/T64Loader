@@ -1,4 +1,6 @@
-# T64Loader V6.1
+# T64Loader V6.2
+
+V6.2 adds [per-file disk priority](drive8.md#prefer-drive-8-for-selected-files) for named LOAD. With selections, the prefix is 1,024 bytes. OPEN remains a stock KERNAL operation.
 
 Enable [Drive 8 fallback](drive8.md) for disk LOAD on misses and actual SAVE. The sizes and behaviour below describe V6.0 compatibility with fallback off. See the [release guide](releases.md) for V6.1 binaries.
 

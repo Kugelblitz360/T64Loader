@@ -1,4 +1,4 @@
-# Drive 8 fallback
+# Drive 8 fallback and disk priority in V6.2 and V7.2
 
 Select **Drive 8 fallback** after choosing a profile and before building the cartridge. This is a build-time setting. Existing cartridges and all default profiles keep their original behaviour.
 
@@ -27,6 +27,10 @@ Both loader families handle exact, bare LOAD names. MDX also handles read OPEN, 
 The loader asks device 8 for a filtered 1541-style directory using secondary address 0. This adds disk access time only to selected reads. An inaccessible directory, empty drive, disconnected device or already open physical channel 0 leaves the cartridge copy in use. Once the directory indicates a match, the KERNAL handles the disk read and its errors. The loader does not compare timestamps, validate file contents or change DOS overwrite behaviour.
 
 With one or more selections the V6 prefix is 1,024 bytes (222 entries) and the MDX prefix is 2,560 bytes (233 entries). The per-file flags and directory check live in ROM, with no additional resident RAM. Without selections, the original templates and sizes apply.
+
+## Building custom prefixes
+
+Run `python tools/drive8_prefixes.py --disk-first` to regenerate the unconfigured V6.2 and V7.2 prefixes. The ACME switch is `-DDISK_FIRST=1` with `diskfirst.asm` alongside the source. The 32 bytes starting 40 bytes before the end of the prefix form a little-endian bit mask. Bit 0 is reserved, bit 1 selects the first file, and so on. The builder applies this mask after inserting the menu or moving the autostart program. Use the builder to avoid selecting the wrong entry.
 
 ## Reading from the cartridge and drive
 

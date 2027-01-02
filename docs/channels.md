@@ -1,4 +1,6 @@
-# V7.1 MDX channels for device 8
+# V7.2 MDX channels for device 8
+
+V7.2 can [prefer disk files](drive8.md#prefer-drive-8-for-selected-files) on LOAD and read OPEN. It reserves 2,560 ROM bytes for the prefix and leaves the RAM layout unchanged.
 
 Cartridge files are always read-only. V7.1 adds optional [drive 8 fallback](drive8.md) for disk reads and writes. The original V7.0 behaviour below applies with fallback disabled.
 

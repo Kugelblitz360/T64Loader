@@ -34,7 +34,8 @@ try:
         root.update_idletasks()
         assert gui.disk_names.winfo_ismapped() and gui.disk_names.get(0)=="GAME"
         gui.disk_names.selection_set(0)
-        assert gui.settings()["disk_first"]==["GAME"]
+        assert gui.preview() and gui.settings()["disk_first"]==["GAME"]
+        assert "V6.2" in gui.version.get()
         switch.invoke()
         assert gui.preview() and not gui.settings().get("disk_first")
         switch.invoke()

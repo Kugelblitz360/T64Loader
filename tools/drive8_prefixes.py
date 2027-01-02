@@ -1,16 +1,19 @@
-"""Rebuild the V6.1 and V7.1 drive 8 prefixes from the patchable catalogue."""
+"""Rebuild fallback or disk-first prefixes from the patchable catalogue."""
 from pathlib import Path
 import hashlib
 import sys
 import t64cart as tc
 
-folder = Path(__file__).resolve().parents[1] / "bin" / "drive8"
+priority = "--disk-first" in sys.argv
+folder = Path(__file__).resolve().parents[1] / "bin" / ("disk-first" if priority else "drive8")
 folder.mkdir(exist_ok=True)
 sums = []
 for profile in tc.DEFAULTS:
     version = "V7.1" if profile in tc.CHANNELS else "V6.1"
+    if priority:
+        version = version[:3] + "2"
     for bank in ([0] if profile in ("standard", "fast") else [0, 8, 10, 11]):
-        prefix, ram, _ = tc.configure(profile, start_bank=bank, drive8_fallback=True)
+        prefix, ram, _ = tc.configure(profile, start_bank=bank, drive8_fallback=True, disk_first=priority)
         name = f"T64Loader_{version}_{profile}_Bank{bank:02X}.bin"
         path = folder / name
         if "--check" in sys.argv:

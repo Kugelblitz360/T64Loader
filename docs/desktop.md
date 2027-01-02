@@ -6,15 +6,23 @@ Run **T64Loader.exe** from the standalone Windows x64 ZIP. For the Python editio
 
 1. Choose **Folder** for PRG, SEQ and REL files, or **Image** for a T64, D64 or D81. The scan is nonrecursive. The image picker reads one image per conversion.
 2. Set **Cartridge title** and **Output file** separately. The title appears in the CRT header, T64 export and MDX catalogue. The output path supplies the filename stem. The GUI adds the selected extensions. It defaults to a bootable CRT. Choose **All three** for CRT, BIN and T64. A BIN is a segment for use in a compilation.
-3. Choose **V6.1 · Loader only** for PRGs or **V7.1 · Loader + channels** for OPEN, CHRIN, SEQ or read-only REL. Select a profile to apply its defaults. The six checkboxes override those defaults individually. **Reset options** restores them. Keep ten channel slots unless you know the program's peak simultaneous open file count, including the command channel.
+3. Choose **V6.2 · Loader only** for PRGs or **V7.2 · Loader + channels** for OPEN, CHRIN, SEQ or read-only REL. Select a profile to apply its defaults. The six checkboxes override those defaults individually. **Reset options** restores them. Keep ten channel slots unless you know the program's peak simultaneous open file count, including the command channel.
 4. Select a starting bank and ROM size, or leave 0 and Auto. Start banks accept decimal, 0x0A, $0A or A. Choose an autostart PRG if desired. Automatic uses an existing !HHHH entry or starts BASIC. Custom entry addresses in the GUI are hexadecimal. A blank entry field uses the PRG load address. Choose an executable machine-code entry.
 5. Check the tape buffer diagram, generated prefix size and bank range. Click **Build cartridge** or press Ctrl+Enter. The GUI rereads the source at build time. Existing outputs require **Overwrite** and confirmation. A source tape cannot be replaced by an export.
 
 ## Loader versions
 
-Select **[Drive 8 fallback](drive8.md)** after selecting your profile. The header identifies V6.1 or V7.1 with fallback enabled and V6.0 or V7.0 compatibility with it disabled. Fallback is off by default. **SAVE only writes to disk with fallback enabled.** See the [release guide](releases.md) for downloads and original versions.
+Select **[Drive 8 fallback](drive8.md)** after selecting your profile. The header shows V6.0 or V7.0 compatibility with fallback off, V6.1 or V7.1 compatibility with fallback on, and V6.2 or V7.2 when you select files for disk priority. Fallback is off by default. **SAVE only writes to disk with fallback enabled.** See the [release guide](releases.md) for downloads and original versions.
 
 After enabling fallback, click a filename in **Prefer drive 8 for selected files** under the memory map. Use this for high scores or preferences supplied with cartridge defaults. Click again to deselect. See [disk priority](drive8.md#prefer-drive-8-for-selected-files).
+
+### V6.2 loader only
+
+![V6.2 with SCORES selected and 165 bytes of resident code and state](images/windows-v6.png)
+
+### V7.2 loader and channels
+
+![V7.2 with SCORES selected and 125 bytes of resident code and state](images/windows-builder.png)
 
 ## Directory art
 

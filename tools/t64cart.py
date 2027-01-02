@@ -369,9 +369,11 @@ def validate_ram(start, length, mdx):
         raise ValueError("MDX entry stubs cross a page. Use a start ending in $00–$E2.")
 
 
-def version_label(profile, fallback):
+def version_label(profile, fallback, disk_first=None):
     family = "V7" if profile in CHANNELS else "V6"
-    return family + (".1  ·  Drive 8 fallback" if fallback else ".0 compatible  ·  Fallback off")
+    if fallback and disk_first:
+        return family + ".2  ·  Disk first"
+    return family + (".1 compatible  ·  Drive 8 fallback" if fallback else ".0 compatible  ·  Fallback off")
 
 
 def configure(profile, max_channels=None, start_bank=0, pc=None, ram_start=0x033c, disk_first=None, **options):
@@ -653,7 +655,7 @@ def prepare(folder, base, profile="compact", title="T64LOADER", force=False, max
             outputs["crt"] = cartridge(loader, body, start_bank, total, label)
         if info:
             flags = ", ".join(name.replace("_", "-") for i, name in enumerate(FEATURES) if mask & (1<<i))
-            print(version_label(profile, bool(mask & 32)))
+            print(version_label(profile, bool(mask & 32), preferred))
             if preferred:
                 print("Disk first: " + ", ".join(sorted(n.decode() for n in preferred)))
             print(f"{profile} | {flags or 'no optional features'} | {len(files)}/{slots} files")
@@ -691,7 +693,7 @@ def build(folder, base, profile="compact", title="T64LOADER", force=False, max_c
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--version", action="version", version="T64Loader V6.1 / V7.1")
+    parser.add_argument("--version", action="version", version="T64Loader V6.2 / V7.2")
     parser.add_argument("input", type=Path, help="directory, .t64, .d64 or .d81")
     parser.add_argument("-o", "--output", type=Path, help="output stem without extension")
     parser.add_argument("--profile", choices=DEFAULTS, help="default: channels for disks, compact for folders")

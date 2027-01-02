@@ -1,24 +1,36 @@
-# T64Loader V6.1 and V7.1
+# T64Loader V6.2 and V7.2
 
 Build Magic Desk cartridges for the Commodore 64 from a folder, a T64 tape or a D64 or D81 disk image. T64Loader intercepts KERNAL LOAD so programs can load files by name from the cartridge.
 
-**[Download T64Loader.exe for Windows x64](https://github.com/Kugelblitz360/T64Loader/releases/download/V7.1/T64Loader.exe)** · [SHA-256](https://github.com/Kugelblitz360/T64Loader/releases/download/V7.1/T64Loader.exe.sha256) · [V7.1 downloads](https://github.com/Kugelblitz360/T64Loader/releases/tag/V7.1)
+**[Download T64Loader.exe for Windows x64](https://github.com/Kugelblitz360/T64Loader/releases/download/V7.2/T64Loader.exe)** · [SHA-256](https://github.com/Kugelblitz360/T64Loader/releases/download/V7.2/T64Loader.exe.sha256) · [V7.2 downloads](https://github.com/Kugelblitz360/T64Loader/releases/tag/V7.2)
 
 Run the standalone executable directly. It includes the builder and all loader templates. No Python installation or assembler is required.
 
-[Desktop guide](docs/desktop.md) · [Command line](docs/packer.md) · [Release notes](docs/releases.md) · [V6.1 downloads](https://github.com/Kugelblitz360/T64Loader/releases/tag/V6.1) · [V7.0 archive](https://github.com/Kugelblitz360/T64Loader/releases/tag/V7) · [V6.0 archive](https://github.com/Kugelblitz360/T64Loader/releases/tag/V6)
+[Desktop guide](docs/desktop.md) · [Command line](docs/packer.md) · [Release notes](docs/releases.md) · [V6.2 downloads](https://github.com/Kugelblitz360/T64Loader/releases/tag/V6.2) · [V6.1](https://github.com/Kugelblitz360/T64Loader/releases/tag/V6.1) · [V7.1](https://github.com/Kugelblitz360/T64Loader/releases/tag/V7.1) · [V7.0 archive](https://github.com/Kugelblitz360/T64Loader/releases/tag/V7) · [V6.0 archive](https://github.com/Kugelblitz360/T64Loader/releases/tag/V6)
 
 ## Windows cartridge builder
 
-Choose **V6.1 · Loader only** for KERNAL LOAD or **V7.1 · Loader + channels** for experimental MDX support. See [how V7 trades ROM for RAM](#how-v7-channels-trade-cartridge-rom-for-c64-ram) when choosing a cartridge size. The memory map shows how much of the tape buffer remains available as you change the settings.
+Choose **V6.2 · Loader only** for KERNAL LOAD or **V7.2 · Loader + channels** for experimental MDX support. See [how V7 trades ROM for RAM](#how-v7-channels-trade-cartridge-rom-for-c64-ram) when choosing a cartridge size. The memory map shows how much of the tape buffer remains available as you change the settings.
 
-![T64Loader on Windows showing seven SYS addresses, ten channels and 71 bytes free in the tape buffer](docs/images/windows-builder.png)
+![V7.2 Windows builder with SCORES selected for drive 8 priority and ten MDX channels](docs/images/windows-builder.png)
 
-For the Python edition, open **T64Loader.pyw** from the [full V7.1 package](https://github.com/Kugelblitz360/T64Loader/releases/download/V7.1/T64Loader_V7.1_Full.zip) with Python 3.10+ and Tk.
+For the Python edition, open **T64Loader.pyw** from the [full V7.2 package](https://github.com/Kugelblitz360/T64Loader/releases/download/V7.2/T64Loader_V7.2_Full.zip) with Python 3.10+ and Tk.
 
-## Optional drive 8 fallback
+## Use saved high scores from drive 8
 
-Enable **[Drive 8 fallback](docs/drive8.md)** or use `--drive8-fallback` to check the cartridge first for LOAD and send misses and SAVE to the disk. Choose **V7.1 · Loader + channels** for cartridge-first OPEN, disk writes and appends. For high scores, select **Prefer drive 8 for selected files** to use cartridge defaults until a save exists on disk. This option is off by default and requires rebuilding the cartridge with the updated builder. The per-file option is a preview and is not included in the published V6.1 and V7.1 downloads.
+Enable **Drive 8 fallback** after selecting the profile. Under **Prefer drive 8 for selected files**, click **SCORES**. Build the cartridge. V6.2 checks the disk for named LOAD requests. V7.2 also checks read OPEN requests. Unselected files remain cartridge-first.
+
+```sh
+python tools/t64cart.py ScoreDemo --profile channels-fast --menu --disk-first SCORES
+```
+
+Try **2 · CHECK SCORE** in the [full package demo](docs/releases.md#try-it-in-vice). The same cartridge reads its factory score with drive 8 empty and the saved score when you attach `demo/Scores.d64`.
+
+| Cartridge default | Disk copy |
+|---|---|
+| ![VICE reads 001000 from ROM](docs/images/score-rom.png) | ![VICE reads 009900 from drive 8](docs/images/score-disk.png) |
+
+Any matching disk copy wins, regardless of age. The check adds no resident RAM. It uses a 1,024-byte V6.2 prefix or a 2,560-byte V7.2 prefix. See [drive 8 setup](docs/drive8.md) for naming rules, disk writes and limitations.
 
 ## Loader menu in VICE
 
@@ -26,11 +38,11 @@ Select **[Create Loader Menu](docs/desktop.md#create-loader-menu)** or use `--me
 
 <img src="docs/images/vice-menu.png" width="730" alt="C64 loader menu running in VICE with Amber highlighted and six more programs available">
 
-Move the highlight with the cursor keys or a joystick in port 2. Press Return or fire to launch, or press a number key to start a program directly. Try the example by opening `demo/MenuDemo.crt` from the full V7.1 package in VICE.
+Move the highlight with the cursor keys or a joystick in port 2. Press Return or fire to launch, or press a number key to start a program directly. Try the example by opening `demo/MenuDemo.crt` from the full V7.2 package in VICE.
 
 ## V6 loader
 
-[V6.1](docs/releases.md) adds optional drive 8 fallback. See [prebuilt fallback prefixes](bin/drive8/) for both families. The [V6.0 source tree](https://github.com/Kugelblitz360/T64Loader/tree/V6), [maintenance branch](https://github.com/Kugelblitz360/T64Loader/tree/maintenance/v6), [complete binary package](https://github.com/Kugelblitz360/T64Loader/releases/download/V6/T64Loader_V6.zip) and all ten [prebuilt prefixes](bin/) remain available.
+[V6.2](docs/releases.md) adds per-file disk priority to V6.1 fallback. See the [V6.2 builder screenshot](docs/images/windows-v6.png). Both families have [disk-first templates](bin/disk-first/) and [fallback prefixes](bin/drive8/). The [V6.0 source tree](https://github.com/Kugelblitz360/T64Loader/tree/V6), [maintenance branch](https://github.com/Kugelblitz360/T64Loader/tree/maintenance/v6), [complete binary package](https://github.com/Kugelblitz360/T64Loader/releases/download/V6/T64Loader_V6.zip) and all ten [prebuilt prefixes](bin/) remain available.
 
 **Start with [the 512-byte bank-0 loader](bin/T64Loader_V6_512_Bank00.bin)** for a standalone cartridge that uses the file's own load address. It supports autostart, protects memory below `$0400` and reports the exclusive end address in X/Y and `$AE/$AF`.
 
@@ -44,7 +56,7 @@ python tools/t64cart.py "Database.d64" --profile channels
 python tools/t64cart.py "Database.d81" --profile channels-fast
 ```
 
-Each command writes a T64 export and a CRT beside its input. Use `--format all --start-bank 0x0A --info` for a raw bank-A segment as well as a bootable CRT with a bank-zero launcher. The standalone `t64cart.py` at the root of the V7.1 full ZIP includes all templates. Read [the packer guide](docs/packer.md) for filename validation and profiles. The separate [experimental channels build](docs/channels.md) adds device-8 streams, a linked directory and read-only REL positioning. Choose `channels-fast` for accelerated C128 LOAD.
+Each command writes a T64 export and a CRT beside its input. Use `--format all --start-bank 0x0A --info` for a raw bank-A segment as well as a bootable CRT with a bank-zero launcher. The standalone `t64cart.py` at the root of the V7.2 full ZIP includes all templates. Read [the packer guide](docs/packer.md) for filename validation and profiles. The separate [experimental channels build](docs/channels.md) adds device-8 streams, a linked directory and read-only REL positioning. Choose `channels-fast` for accelerated C128 LOAD.
 
 ### Starting with an existing T64
 
@@ -68,7 +80,7 @@ Attach `game.crt` as a cartridge. To launch machine code on boot, name the first
 
 ## How V7 channels trade cartridge ROM for C64 RAM
 
-**V7.1 · Loader + channels** keeps most of the device 8 handlers in cartridge ROM. With all ten channels enabled, the resident code and channel state use **125 of the 196 bytes in the cassette buffer**, leaving 71 bytes free. This applies to both `channels` and `channels-fast`.
+**V7.2 · Loader + channels** keeps most of the device 8 handlers in cartridge ROM. With all ten channels enabled, the resident code and channel state use **125 of the 196 bytes in the cassette buffer**, leaving 71 bytes free. This applies to both `channels` and `channels-fast`.
 
 ### How bank switching saves RAM
 

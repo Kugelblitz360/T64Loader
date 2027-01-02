@@ -70,6 +70,8 @@ Each option overrides the profile. The corresponding `--no-` form explicitly dis
 
 The profile table gives defaults. Custom flags can grow a compact prefix to 768 bytes or an MDX prefix to 2,304 bytes. That leaves space for 230 or 244 files respectively. MDX directories begin immediately after the prefix. Ten MDX slots always use 125 resident bytes. Use `--info` to check the selected configuration. The V6 standard and fast profiles retain the source's permissive low-memory setting, including for relocated loads. Use compact, full or MDX for low-memory protection.
 
+With `--disk-first`, V6.2 uses 1,024 bytes and permits 222 entries. V7.2 uses 2,560 bytes and permits 233 entries. The selection mask lives in ROM.
+
 ## Rebuilding templates
 
 The Python builder reads `bin/templates.dat`. The standalone embeds the same compressed catalogue. The family, disk priority mode and six feature bits select an ACME layout. Zero and nonzero banks have separate templates. The generator compares builds to locate immediate bank operands, derives MDX array and limit adjustments and records V6 autostart symbols. Page-shifted builds identify resident address operands. The builder patches a fresh copy, including split V6 vector bytes and the MDX dispatch offsets. Only that prefix goes into the generated image.
